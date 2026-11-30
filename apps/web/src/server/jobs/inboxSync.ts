@@ -16,6 +16,8 @@ import {
   domainOf,
   fundersAddressed,
   isLenderAddress,
+  lenderKeyFor,
+  looksLikeLenderMail,
   merchantFromSubject,
   routeMessage,
   subjectMentions,
@@ -106,8 +108,51 @@ export async function ingest(ctx: Ctx, m: InboundEmail): Promise<void> {
   if (route.kind === "ignore") return;
   if (route.kind === "outbound_submission") return importOutbound(ctx, m, route.merchantName);
   if (route.kind === "funder") return ingestFunderMail(ctx, m, route.funderId);
+  // An unknown sender answering inside a submission's Gmail thread is that lender (an
+  // underwriter on a sister domain, a portal address): file it, and remember the sender.
+  const inThread = await prisma.submission.findFirst({
+    where: { gmailThreadId: m.threadId, deal: { tenantId: ctx.tenantId } },
+    select: { funderId: true },
+  });
+  if (inThread) {
+    const learned = await learnReplyAddress(prisma, inThread.funderId, m.from);
+    const f = ctx.funders.find((x) => x.id === inThread.funderId);
+    if (learned && f && !f.emailDomains.includes(learned)) f.emailDomains.push(learned);
+    return ingestFunderMail(ctx, m, inThread.funderId);
+  }
   if (ctx.history) return; // merchants' mail stays in the funding inbox's hands
   return ingestExternal(ctx, m);
+}
+
+/**
+ * Remembers where a lender writes from (its domain, or the full address on a free mailbox) so
+ * the next reply from there is recognised by itself. Returns the key added, or null.
+ */
+export async function learnReplyAddress(
+  prisma: PrismaClient,
+  funderId: string,
+  from: string,
+): Promise<string | null> {
+  const key = lenderKeyFor(from);
+  if (!key || !key.includes(".")) return null;
+  const funder = await prisma.funder.findUnique({
+    where: { id: funderId },
+    select: { emailDomains: true, tenantId: true },
+  });
+  if (!funder) return null;
+  const domains = asList(funder.emailDomains);
+  if (domains.some((d) => d.toLowerCase() === key)) return null;
+  // Never claim the team's own domain for a lender.
+  const tenant = await prisma.tenant.findUnique({
+    where: { id: funder.tenantId },
+    select: { fromAddress: true },
+  });
+  if (tenant?.fromAddress && domainOf(tenant.fromAddress) === key) return null;
+  await prisma.funder.update({
+    where: { id: funderId },
+    data: { emailDomains: [...domains, key] },
+  });
+  return key;
 }
 
 async function logActivity(
@@ -392,7 +437,18 @@ async function ingestExternal(ctx: Ctx, m: InboundEmail) {
       ],
     },
   });
-  if (!merchant) return; // unknown sender: never auto-create deals from arbitrary mail
+  if (!merchant) {
+    // Unknown sender, but it reads like lender mail about a file: keep it with no deal so the
+    // team can attach it from Settings → Unmatched lender mail (never auto-create anything).
+    const open = await prisma.deal.findMany({
+      where: { tenantId, stage: { notIn: [...CLOSED_STAGES] } },
+      select: { merchant: { select: { legalName: true, dba: true } } },
+      take: 300,
+    });
+    const names = open.flatMap((d) => [d.merchant.legalName, d.merchant.dba]);
+    if (looksLikeLenderMail(m.subject, names)) await logActivity(ctx, m, null, "INBOUND");
+    return;
+  }
   const deal = await prisma.deal.findFirst({
     where: { tenantId, merchantId: merchant.id, stage: { notIn: [...CLOSED_STAGES] } },
     orderBy: { createdAt: "desc" },

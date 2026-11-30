@@ -27,6 +27,7 @@ import {
   confirmClawback,
   relabelDocument,
   reopenDeal,
+  retryReply,
   retrySubmission,
   sendToLenders,
   uploadFiles,
@@ -242,6 +243,19 @@ export default async function DealPage({
   const replyFor = (submissionId: string) => latestReply(logOf(submissionId), replies);
   /** The reply that carries the terms, even when a later email was only an acknowledgement. */
   const offerFor = (submissionId: string) => latestOffer(logOf(submissionId), replies);
+  // Replies received but not read yet (quota, a failure): shown as such, never as "no reply".
+  const parseJobs = await prisma.job.findMany({
+    where: {
+      tenantId: user.tenantId,
+      type: "PARSE_REPLY",
+      status: { in: ["FAILED", "QUEUED", "RUNNING"] },
+    },
+    select: { id: true, status: true, lastError: true, payload: true },
+  });
+  const stuckReplies = (submissionId: string) =>
+    parseJobs.filter(
+      (j) => (j.payload as { submissionId?: string } | null)?.submissionId === submissionId,
+    );
 
   // The one line at the top: what is going on and the single thing to do about it.
   const next = nextStep({
@@ -430,6 +444,20 @@ export default async function DealPage({
                         ) : null}
                       </td>
                       <td className="small">
+                        {stuckReplies(s.id).map((j) => (
+                          <div key={j.id} className="warn">
+                            Reply received ·{" "}
+                            {j.status === "FAILED"
+                              ? `the AI could not read it${j.lastError ? ` (${j.lastError.slice(0, 120)})` : ""}`
+                              : "being read"}
+                            {j.status === "FAILED" ? (
+                              <form action={retryReply.bind(null, id)} className="inline">
+                                <input type="hidden" name="jobId" value={j.id} />{" "}
+                                <button type="submit">Retry</button>
+                              </form>
+                            ) : null}
+                          </div>
+                        ))}
                         {reply ? (
                           <>
                             <div>{reply.r.summary}</div>

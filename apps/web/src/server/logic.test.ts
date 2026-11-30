@@ -3,6 +3,8 @@ import { classifyFileName, defaultPackage } from "./documents";
 import {
   fundersAddressed,
   isLenderAddress,
+  lenderKeyFor,
+  looksLikeLenderMail,
   merchantFromSubject,
   routeMessage,
   subjectMentions,
@@ -202,6 +204,20 @@ describe("which reply speaks for a submission", () => {
     expect(latestOffer(log, activities)?.a.id).toBe("a2");
     expect(latestOffer([{ activityId: "a1" }], activities)).toBeUndefined();
     expect(latestReply(null, activities)).toBeUndefined();
+  });
+});
+
+describe("learning where lenders write from", () => {
+  it("remembers a domain, or the full address on a free mailbox", () => {
+    expect(lenderKeyFor("Underwriting@LimestoneAdvance.com")).toBe("limestoneadvance.com");
+    expect(lenderKeyFor("fundmefastllc@gmail.com")).toBe("fundmefastllc@gmail.com");
+    expect(lenderKeyFor("x@outlook.com")).toBe("x@outlook.com");
+  });
+  it("keeps lender-looking mail from unknown senders for the team to file", () => {
+    const names = ["Surf's Up Pool and Spa Services", null];
+    expect(looksLikeLenderMail("Approved! see terms", [])).toBe(true);
+    expect(looksLikeLenderMail("Re: Surf's Up Pool and Spa Services LLC", names)).toBe(true);
+    expect(looksLikeLenderMail("Your invoice is ready", names)).toBe(false);
   });
 });
 
