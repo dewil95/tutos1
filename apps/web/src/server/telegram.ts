@@ -1,3 +1,4 @@
+import type { OfferOption } from "@mca/ai";
 import { escapeTelegramHtml, sendTelegramMessage } from "@mca/connectors";
 import { decryptSecret, type Prisma, type PrismaClient } from "@mca/db";
 
@@ -90,12 +91,41 @@ export interface EventForTelegram {
     requestedAmount: number | null;
     paperGrade: string | null;
   };
-  /** The offer read from the reply, when the event is a lender reply. */
-  offer?: {
-    advanceAmount: number | null;
-    factorRate: number | null;
-    termDays: number | null;
-  } | null;
+  /** Every offer option the AI read from the reply (a ladder gives several). */
+  offers?: OfferOption[] | null;
+  /** The lender put the offer in a picture or a portal link: the terms are not in the text. */
+  offerInImage?: boolean;
+}
+
+/** One offer option, the same way for every lender whatever their email looked like. */
+export function formatOfferTerms(o: OfferOption): string {
+  const freq = { DAILY: "daily", WEEKLY: "weekly", BIWEEKLY: "biweekly", MONTHLY: "monthly" };
+  const payment = o.paymentAmount
+    ? `${money(o.paymentAmount)}${o.paymentFrequency ? " " + freq[o.paymentFrequency] : ""}`
+    : null;
+  const term = o.termDays
+    ? `${o.termDays} days`
+    : o.numberOfPayments
+      ? `${o.numberOfPayments} payments`
+      : null;
+  const fees = [
+    o.originationFeePct ? `${o.originationFeePct}% orig` : null,
+    !o.originationFeePct && o.originationFeeAmount ? `${money(o.originationFeeAmount)} orig` : null,
+  ];
+  return [
+    money(o.advanceAmount),
+    o.factorRate ? `× ${o.factorRate}` : null,
+    o.paybackAmount ? `→ ${money(o.paybackAmount)}` : null,
+    payment,
+    term,
+    o.commissionPoints !== null && o.commissionPoints !== undefined
+      ? `${o.commissionPoints} pts`
+      : null,
+    ...fees,
+    o.netFundingAmount ? `net ${money(o.netFundingAmount)}` : null,
+  ]
+    .filter(Boolean)
+    .join(" · ");
 }
 
 /**
@@ -122,15 +152,7 @@ export function formatTelegramEvent(
         ? esc(p.funderName)
         : null;
   const summary = typeof p.summary === "string" ? esc(p.summary.slice(0, 200)) : null;
-  const terms = e.offer
-    ? [
-        money(e.offer.advanceAmount),
-        e.offer.factorRate ? `at ${e.offer.factorRate}` : null,
-        e.offer.termDays ? `${e.offer.termDays} days` : null,
-      ]
-        .filter(Boolean)
-        .join(" ")
-    : null;
+  const options = (e.offers ?? []).map(formatOfferTerms).filter(Boolean);
   const tail = (parts: (string | null)[]) => parts.filter(Boolean).join(" · ");
   switch (kind) {
     case "new_deal":
@@ -141,8 +163,13 @@ export function formatTelegramEvent(
       return `🔎 <b>Scrubbed</b> · ${tail([who, p.grade ? `grade ${esc(String(p.grade))}` : null, typeof p.critical === "number" && p.critical > 0 ? `${p.critical} critical flag${p.critical === 1 ? "" : "s"}` : null])}`;
     case "sent":
       return `📤 <b>Sent</b> · ${tail([who, funder])}`;
-    case "offer":
-      return `💰 <b>Offer</b> · ${tail([who, funder, terms, !terms && summary ? summary : null])}`;
+    case "offer": {
+      // Header: business and lender. Then one line per option, the same shape for every lender.
+      const head = `💰 <b>${e.type === "funder_offer_revised" ? "Revised offer" : "Offer"}</b> · ${tail([who, funder])}`;
+      if (options.length) return [head, ...options.map((t) => `  • ${t}`)].join("\n");
+      if (e.offerInImage) return `${head}\n  • terms in a picture or portal link: open the email`;
+      return summary ? `${head}\n  • ${summary}` : head;
+    }
     case "decline":
       return `❌ <b>Declined</b> · ${tail([who, funder, summary])}`;
     case "stips":
@@ -209,11 +236,10 @@ export async function pushTelegramUpdates(
       })
       .map((e) => {
         const aid = (e.payload as { activityId?: string } | null)?.activityId;
-        const offers = (
-          activities.find((a) => a.id === aid)?.aiSummary as {
-            offers?: EventForTelegram["offer"][];
-          } | null
-        )?.offers;
+        const reply = activities.find((a) => a.id === aid)?.aiSummary as {
+          offers?: OfferOption[];
+          offerInImage?: boolean;
+        } | null;
         return formatTelegramEvent(
           {
             type: e.type,
@@ -224,7 +250,8 @@ export async function pushTelegramUpdates(
               requestedAmount: e.deal.requestedAmount ? Number(e.deal.requestedAmount) : null,
               paperGrade: e.deal.paperGrade,
             },
-            offer: offers?.[0] ?? null,
+            offers: reply?.offers ?? null,
+            offerInImage: reply?.offerInImage ?? false,
           },
           baseUrl,
           chat.hideNames,
