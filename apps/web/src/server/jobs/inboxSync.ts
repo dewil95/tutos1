@@ -13,6 +13,7 @@ import { storeDealFile } from "../documents";
 import { positionsFromSubmissionBody } from "../submissions";
 import { mailboxFor, type Mailbox } from "../google";
 import {
+  bestMention,
   domainOf,
   fundersAddressed,
   isLenderAddress,
@@ -20,7 +21,6 @@ import {
   looksLikeLenderMail,
   merchantFromSubject,
   routeMessage,
-  subjectMentions,
   type FunderDomains,
 } from "../inbox/route";
 import { PermanentJobError } from "./errors";
@@ -88,6 +88,72 @@ export async function handleInboxSync(prisma: PrismaClient, job: ClaimedJob): Pr
     where: { id: connection.id },
     data: { historyId: nextCursor, lastSyncedAt: new Date(), lastError: null },
   });
+  // Mail left unplaced earlier gets another chance with today's deals and matching rules.
+  await rematchUnmatchedMail(ctx).catch((err: unknown) =>
+    console.error(`[inbox] rematch: ${err instanceof Error ? err.message : String(err)}`),
+  );
+}
+
+/**
+ * Lender emails kept with no deal (Settings → Unmatched lender mail) are matched again: a deal
+ * may have been created since, a sender learned, or the matching improved. Each one that now
+ * matches joins its deal and is read by the AI. Bounded, so a tick stays short.
+ */
+export async function rematchUnmatchedMail(ctx: Ctx): Promise<number> {
+  const { prisma } = ctx;
+  const rows = await prisma.activity.findMany({
+    where: {
+      tenantId: ctx.tenantId,
+      dealId: null,
+      type: "EMAIL",
+      direction: "INBOUND",
+      occurredAt: { gt: new Date(Date.now() - 60 * 86_400_000) },
+    },
+    orderBy: { occurredAt: "desc" },
+    take: 200,
+  });
+  let matched = 0;
+  for (const a of rows) {
+    const from = a.fromAddress ?? "";
+    const m: InboundEmail = {
+      messageId: a.externalId ?? a.id,
+      threadId: a.threadId ?? "",
+      rfcMessageId: a.rfcMessageId,
+      labelIds: [],
+      from,
+      to: [],
+      cc: [],
+      subject: a.subject ?? "",
+      text: a.body ?? "",
+      receivedAt: a.occurredAt,
+      attachments: [],
+    };
+    let funderId = ctx.funders.find((f) => isLenderAddress(from, f.emailDomains))?.id ?? null;
+    if (!funderId && a.threadId) {
+      const inThread = await prisma.submission.findFirst({
+        where: { gmailThreadId: a.threadId, deal: { tenantId: ctx.tenantId } },
+        select: { funderId: true },
+      });
+      funderId = inThread?.funderId ?? null;
+      if (funderId) await learnReplyAddress(prisma, funderId, from);
+    }
+    if (!funderId) continue;
+    const sub = await matchFunderSubmission(ctx, m, funderId);
+    if (!sub) continue;
+    await prisma.activity.update({ where: { id: a.id }, data: { dealId: sub.dealId } });
+    await prisma.submission.update({
+      where: { id: sub.id },
+      data: { lastFunderMessageAt: a.occurredAt },
+    });
+    await enqueueJob(prisma, {
+      tenantId: ctx.tenantId,
+      type: "PARSE_REPLY",
+      payload: { activityId: a.id, submissionId: sub.id },
+      dedupeKey: `reply:${a.rfcMessageId ?? a.externalId ?? a.id}`,
+    });
+    matched++;
+  }
+  return matched;
 }
 
 /** Files one email. Safe to repeat, and the same email read from two mailboxes counts once. */
@@ -302,29 +368,36 @@ async function importOutbound(ctx: Ctx, m: InboundEmail, merchantName: string) {
   }
 }
 
-async function ingestFunderMail(ctx: Ctx, m: InboundEmail, funderId: string) {
+/**
+ * The submission a lender's email is about: the one in the same Gmail thread; else the open
+ * submission to that lender whose merchant the subject names best (lenders shorten names);
+ * else a row created from the reply (a BCC blast, a forwarded re-shop).
+ */
+async function matchFunderSubmission(ctx: Ctx, m: InboundEmail, funderId: string) {
   const { prisma } = ctx;
   const include = { deal: { include: { merchant: true } } } as const;
-  let sub = await prisma.submission.findFirst({
+  const inThread = await prisma.submission.findFirst({
     where: { funderId, gmailThreadId: m.threadId },
     include,
   });
-  if (!sub) {
-    // Lenders often reply in a new thread; match on the merchant name in the subject.
-    const open = await prisma.submission.findMany({
-      where: { funderId, deal: { tenantId: ctx.tenantId, stage: { notIn: [...CLOSED_STAGES] } } },
-      include,
-      orderBy: { sentAt: "desc" },
-      take: 200,
-    });
-    sub =
-      open.find((s) =>
-        subjectMentions(m.subject, [s.deal.merchant.legalName, s.deal.merchant.dba]),
-      ) ?? null;
-  }
-  // A lender the team reached by BCC or a forwarded re-shop has no row yet: its reply is the
-  // proof it got the file, so add the row now.
-  if (!sub) sub = await submissionFromReply(ctx, m, funderId);
+  if (inThread) return inThread;
+  const open = await prisma.submission.findMany({
+    where: { funderId, deal: { tenantId: ctx.tenantId, stage: { notIn: [...CLOSED_STAGES] } } },
+    include,
+    orderBy: { sentAt: "desc" },
+    take: 200,
+  });
+  const named = bestMention(m.subject, open, (s) => [
+    s.deal.merchant.legalName,
+    s.deal.merchant.dba,
+  ]);
+  if (named) return named;
+  return submissionFromReply(ctx, m, funderId);
+}
+
+async function ingestFunderMail(ctx: Ctx, m: InboundEmail, funderId: string) {
+  const { prisma } = ctx;
+  const sub = await matchFunderSubmission(ctx, m, funderId);
 
   const activity = await logActivity(ctx, m, sub?.dealId ?? null, "INBOUND");
   if (!sub) return; // lender blast or unknown deal: kept in the inbox list, not parsed
@@ -382,8 +455,7 @@ async function submissionFromReply(ctx: Ctx, m: InboundEmail, funderId: string) 
       take: 300,
     });
     dealId =
-      open.find((d) => subjectMentions(m.subject, [d.merchant.legalName, d.merchant.dba]))?.id ??
-      null;
+      bestMention(m.subject, open, (d) => [d.merchant.legalName, d.merchant.dba])?.id ?? null;
   }
   if (!dealId) return null;
 

@@ -66,7 +66,7 @@ async function retryFailedJobs() {
     select: { id: true },
     orderBy: { updatedAt: "asc" },
   });
-  // Spread out (one every 20 s) so a quota that is still short is not hit by all of them at
+  // Spread out (one every 5 s) so a quota that is still short is not hit by all of them at
   // once; the first few run right away.
   const now = Date.now();
   for (const [i, j] of failed.entries()) {
@@ -75,7 +75,7 @@ async function retryFailedJobs() {
       data: {
         status: "QUEUED",
         attempts: 0,
-        runAt: new Date(now + i * 20_000),
+        runAt: new Date(now + i * 5_000),
         lockedAt: null,
         lastError: null,
       },
