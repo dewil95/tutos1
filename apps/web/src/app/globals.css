@@ -1536,3 +1536,21 @@ details.thread {
 details.thread ul.timeline {
   margin-top: 6px;
 }
+
+/* Settings: lender emails waiting to be placed on a deal. */
+ul.unmatched {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+  display: grid;
+  gap: 12px;
+}
+ul.unmatched > li {
+  padding: 10px 0;
+  border-top: 1px solid var(--line);
+  display: grid;
+  gap: 6px;
+}
+ul.unmatched form {
+  flex-wrap: wrap;
+}

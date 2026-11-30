@@ -11,6 +11,7 @@ import { WhatsAppSection } from "./WhatsAppSection";
 import { ApplicationSection } from "./ApplicationSection";
 import { HistorySection } from "./HistorySection";
 import { TeamSection } from "./TeamSection";
+import { UnmatchedMailSection } from "./UnmatchedMailSection";
 import { serverStatus } from "@/server/serverUsage";
 import { revokeApiKey } from "./apiKeyActions";
 import { updateLendersFromRoster } from "./lenderActions";
@@ -154,6 +155,13 @@ export default async function SettingsPage({
       {flash.cc ? <p className="notice ok">Team CC saved.</p> : null}
       {flash.team ? <p className="notice ok">{flash.team}</p> : null}
       {flash.lenders ? <p className="notice ok">{flash.lenders}</p> : null}
+      {flash.attached ? (
+        <p className="notice ok">
+          {flash.attached === "dismissed"
+            ? "Dropped from the unmatched list."
+            : `Attached: ${flash.attached.split(" → ")[0]}. The AI is reading the reply now.`}
+        </p>
+      ) : null}
       {flash.retried ? (
         <p className="notice ok">
           {flash.retried} failed job(s) queued again. The first ones run now; the rest within a few
@@ -276,6 +284,8 @@ export default async function SettingsPage({
           </form>
         ) : null}
       </section>
+
+      <UnmatchedMailSection tenantId={user.tenantId} />
 
       {failedJobs.length ? (
         <section className="panel">

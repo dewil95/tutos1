@@ -187,10 +187,19 @@ export class GmailProvider implements EmailProvider {
     }
     const profile = await this.auth.json<{ historyId: string }>(`${API}/profile`);
     const q = encodeURIComponent(`newer_than:${this.opts.backfillDays ?? 14}d -in:drafts`);
-    const list = await this.auth.json<{ messages?: { id: string }[] }>(
-      `${API}/messages?q=${q}&maxResults=${max}`,
-    );
-    const messages = await this.fetchAll((list.messages ?? []).map((m) => m.id));
+    // Every message of the window, page by page (a week of lender replies is far more than
+    // one page); `max` is the page size and the hard cap is generous.
+    const ids: string[] = [];
+    let pageToken: string | undefined;
+    do {
+      const list = await this.auth.json<{ messages?: { id: string }[]; nextPageToken?: string }>(
+        `${API}/messages?q=${q}&maxResults=${max}` +
+          (pageToken ? `&pageToken=${encodeURIComponent(pageToken)}` : ""),
+      );
+      ids.push(...(list.messages ?? []).map((m) => m.id));
+      pageToken = list.nextPageToken;
+    } while (pageToken && ids.length < 2000);
+    const messages = await this.fetchAll(ids);
     return { messages, nextCursor: profile.historyId };
   }
 

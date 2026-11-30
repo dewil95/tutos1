@@ -31,6 +31,31 @@ export function isLenderAddress(email: string, emailDomains: string[]): boolean 
   });
 }
 
+const FREE_MAILBOX =
+  /^(gmail|googlemail|yahoo|outlook|hotmail|live|icloud|aol|proton(mail)?)\.com$/i;
+
+/**
+ * How a lender's sender is remembered: its domain, or the full address when the lender writes
+ * from a free mailbox (gmail.com must never match every Gmail user).
+ */
+export function lenderKeyFor(email: string): string {
+  const addr = email.trim().toLowerCase();
+  const domain = domainOf(addr);
+  return FREE_MAILBOX.test(domain) ? addr : domain;
+}
+
+/** A subject that reads like lender mail about a file, even from a sender we do not know. */
+export function looksLikeLenderMail(
+  subject: string,
+  openMerchantNames: (string | null)[],
+): boolean {
+  return (
+    /new deal submission|submission|approval|approved|declin|offer|stips?\b|funded|contract/i.test(
+      subject,
+    ) || subjectMentions(subject, openMerchantNames)
+  );
+}
+
 const SUBMISSION_SUBJECT = /new deal submission\s*[-–:]\s*(.+?)\s*$/i;
 const PREFIXES = /^\s*((re|fw|fwd)\s*:\s*)+/i;
 const IS_REPLY = /^\s*((fw|fwd)\s*:\s*)*re\s*:/i;

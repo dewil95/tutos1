@@ -167,6 +167,29 @@ const MERCHANT_FIELDS = new Set([
 ]);
 
 /** Settles one application-vs-saved difference: apply the application value or keep ours. */
+/** A lender reply the AI could not read (quota, outage): read it again now. */
+export async function retryReply(dealId: string, form: FormData) {
+  const user = await requireUser();
+  const prisma = getPrisma();
+  const jobId = String(form.get("jobId") ?? "");
+  const job = await prisma.job.findFirst({
+    where: { id: jobId, tenantId: user.tenantId, type: "PARSE_REPLY" },
+  });
+  const submissionId = (job?.payload as { submissionId?: string } | null)?.submissionId;
+  const owns = submissionId
+    ? await prisma.submission.findFirst({ where: { id: submissionId, dealId } })
+    : null;
+  if (!job || !owns) redirect(back(dealId, { error: "That reply is not on this deal." }));
+  await prisma.job.update({
+    where: { id: job.id },
+    data: { status: "QUEUED", attempts: 0, runAt: new Date(), lockedAt: null, lastError: null },
+  });
+  after(() =>
+    runDueJobs(prisma, { budgetMs: inlineBudgetMs(), ids: [job.id] }).then(() => undefined),
+  );
+  redirect(back(dealId, { reading: "1" }) + "#lenders");
+}
+
 export async function resolveConflict(dealId: string, form: FormData) {
   const user = await requireUser();
   const prisma = getPrisma();
