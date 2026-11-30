@@ -7,11 +7,14 @@ import { attachUnmatchedMail, dismissUnmatchedMail } from "./unmatchedActions";
  */
 export async function UnmatchedMailSection({ tenantId }: { tenantId: string }) {
   const prisma = getPrisma();
-  const [mails, deals, funders] = await Promise.all([
+  const [total, mails, deals, funders] = await Promise.all([
+    prisma.activity.count({
+      where: { tenantId, dealId: null, type: "EMAIL", direction: "INBOUND" },
+    }),
     prisma.activity.findMany({
       where: { tenantId, dealId: null, type: "EMAIL", direction: "INBOUND" },
       orderBy: { occurredAt: "desc" },
-      take: 50,
+      take: 100,
       select: { id: true, occurredAt: true, fromAddress: true, subject: true, body: true },
     }),
     prisma.deal.findMany({
@@ -36,11 +39,13 @@ export async function UnmatchedMailSection({ tenantId }: { tenantId: string }) {
     )?.id ?? "";
   return (
     <section className="panel">
-      <h2>Unmatched lender mail ({mails.length})</h2>
+      <h2>Unmatched lender mail ({total})</h2>
       <p className="small muted">
         Replies the CRM could not place on a deal: a new thread with no merchant name in the
         subject, or a sender it did not know. Pick the deal and the lender; the email joins the
-        deal, the sender is remembered for that lender, and the AI reads the reply.
+        deal, the sender is remembered for that lender, and the AI reads the reply. Every inbox
+        check also tries these again by itself.
+        {total > mails.length ? ` Showing the newest ${mails.length}.` : ""}
       </p>
       <ul className="unmatched">
         {mails.map((m) => (

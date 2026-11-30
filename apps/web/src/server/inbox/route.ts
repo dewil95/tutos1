@@ -108,11 +108,44 @@ const norm = (s: string) =>
     .replace(/[^a-z0-9]+/g, " ")
     .trim();
 
+/**
+ * How well a merchant name matches an email subject: the length of the phrase found, or 0.
+ * Lenders shorten names ("ADVANCED CHIROPRACTIC A JIMMY WANG PRO C" for "... PROFESSIONAL
+ * CORPORATION"), so a name of three or more words also matches on its first three words.
+ * LLC/Inc and punctuation are ignored.
+ */
+export function mentionScore(subject: string, name: string | null): number {
+  const s = ` ${norm(subject)} `;
+  const k = name ? norm(name) : "";
+  if (k.length < 3) return 0;
+  if (s.includes(` ${k} `)) return k.length;
+  const words = k.split(" ").filter(Boolean);
+  if (words.length >= 3) {
+    const head = words.slice(0, 3).join(" ");
+    if (s.includes(` ${head}`)) return head.length;
+  }
+  return 0;
+}
+
 /** True when a merchant name appears in an email subject (ignores LLC/Inc and punctuation). */
 export function subjectMentions(subject: string, names: (string | null)[]): boolean {
-  const s = ` ${norm(subject)} `;
-  return names.some((n) => {
-    const k = n ? norm(n) : "";
-    return k.length >= 3 && s.includes(` ${k} `);
-  });
+  return names.some((n) => mentionScore(subject, n) > 0);
+}
+
+/** Of several candidates, the one whose name the subject matches best (longest phrase). */
+export function bestMention<T>(
+  subject: string,
+  candidates: T[],
+  namesOf: (c: T) => (string | null)[],
+): T | null {
+  let best: T | null = null;
+  let bestScore = 0;
+  for (const c of candidates) {
+    const score = Math.max(...namesOf(c).map((n) => mentionScore(subject, n)), 0);
+    if (score > bestScore) {
+      best = c;
+      bestScore = score;
+    }
+  }
+  return best;
 }

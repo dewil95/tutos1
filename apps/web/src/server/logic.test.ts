@@ -5,6 +5,8 @@ import {
   isLenderAddress,
   lenderKeyFor,
   looksLikeLenderMail,
+  bestMention,
+  mentionScore,
   merchantFromSubject,
   routeMessage,
   subjectMentions,
@@ -204,6 +206,37 @@ describe("which reply speaks for a submission", () => {
     expect(latestOffer(log, activities)?.a.id).toBe("a2");
     expect(latestOffer([{ activityId: "a1" }], activities)).toBeUndefined();
     expect(latestReply(null, activities)).toBeUndefined();
+  });
+});
+
+describe("merchant names lenders shorten", () => {
+  it("matches a subject that cuts the business name short", () => {
+    const full = "ADVANCED CHIROPRACTIC A JIMMY WANG PROFESSIONAL CORPORATION";
+    expect(
+      mentionScore(
+        "Application ineligible: ADVANCED CHIROPRACTIC A JIMMY WANG PRO C - Lendini",
+        full,
+      ),
+    ).toBeGreaterThan(0);
+    expect(
+      mentionScore(
+        "Application submission for ADVANCED CHIROPRACTIC A JIMMY WANG PRO C with ID 946240",
+        full,
+      ),
+    ).toBeGreaterThan(0);
+    // Short names still need the whole name: "ABC Trucking" is not "ABC Transport".
+    expect(mentionScore("Re: ABC Transport LLC", "ABC Trucking LLC")).toBe(0);
+    expect(mentionScore("Re: ABC Trucking", "ABC Trucking LLC")).toBeGreaterThan(0);
+  });
+  it("prefers the candidate whose name matches best", () => {
+    const deals = [
+      { id: "short", names: ["Surf's Up Pool", null] },
+      { id: "long", names: ["Surf's Up Pool and Spa Services LLC", null] },
+    ];
+    expect(
+      bestMention("Decline: Surf's Up Pool and Spa Services LLC", deals, (d) => d.names)?.id,
+    ).toBe("long");
+    expect(bestMention("Approved: Joe's Pizza", deals, (d) => d.names)).toBeNull();
   });
 });
 
