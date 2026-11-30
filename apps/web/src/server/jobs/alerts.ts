@@ -1,6 +1,7 @@
 import type { PrismaClient } from "@mca/db";
 import { emailDryRun } from "../env";
 import { tenantMailbox } from "../google";
+import { pushTelegramFailures } from "../telegram";
 
 const ALERT_EVERY_MS = 60 * 60_000;
 
@@ -53,6 +54,9 @@ export async function alertJobFailures(
         "You get at most one of these emails an hour.",
       ].join("\n");
       const subject = `Ascend CRM: ${list.length} job${list.length === 1 ? "" : "s"} failed`;
+      await pushTelegramFailures(prisma, tenantId, text).catch((err: unknown) =>
+        console.error(`[telegram] failures: ${String(err)}`),
+      );
       if (emailDryRun()) {
         console.warn(`[alert] dry run, not emailing ${to.join(", ")}: ${subject}`);
       } else {

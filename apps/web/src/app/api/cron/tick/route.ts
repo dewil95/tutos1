@@ -2,6 +2,7 @@ import { timingSafeEqual } from "node:crypto";
 import { appUrl, tickBudgetMs } from "@/server/env";
 import { enqueueJob, getPrisma } from "@mca/db";
 import { alertJobFailures } from "@/server/jobs/alerts";
+import { pushTelegramUpdates } from "@/server/telegram";
 import { runDueJobs } from "@/server/jobs/runner";
 import { whatsappConfigured } from "@/server/whatsapp/config";
 
@@ -68,7 +69,18 @@ async function tick(req: Request) {
       return { emailed: [] as string[] };
     },
   );
+  // Deal updates to Telegram, per tenant; a Telegram hiccup never fails the tick.
+  let telegram = 0;
+  for (const t of tenants) {
+    telegram += await pushTelegramUpdates(prisma, t.id, appUrl(req))
+      .then((r) => r.sent)
+      .catch((err: unknown) => {
+        console.error(`[telegram] ${err instanceof Error ? err.message : String(err)}`);
+        return 0;
+      });
+  }
   return Response.json({
+    telegram,
     alerted: alert.emailed,
     mailboxes: mailboxes.length,
     done: result.done.length,

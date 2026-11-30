@@ -12,6 +12,7 @@ import { ApplicationSection } from "./ApplicationSection";
 import { HistorySection } from "./HistorySection";
 import { TeamSection } from "./TeamSection";
 import { UnmatchedMailSection } from "./UnmatchedMailSection";
+import { TelegramSection } from "./TelegramSection";
 import { serverStatus } from "@/server/serverUsage";
 import { revokeApiKey } from "./apiKeyActions";
 import { updateLendersFromRoster } from "./lenderActions";
@@ -234,6 +235,12 @@ export default async function SettingsPage({
           </form>
         ) : null}
       </section>
+
+      <TelegramSection
+        tenantId={user.tenantId}
+        canEdit={isAdmin}
+        flash={{ ok: flash.tg, error: flash.tgError, found: flash.tgFound }}
+      />
 
       <ApplicationSection tenantId={user.tenantId} canEdit={isAdmin} />
 
