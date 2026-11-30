@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
+  appendOffer,
+  formatOfferBlock,
   formatOfferTerms,
   formatTelegramEvent,
   telegramConfig,
@@ -102,6 +104,33 @@ describe("telegram updates", () => {
     expect(
       formatTelegramEvent({ type: "application_uploaded", payload: {}, deal }, "x", true),
     ).toBe("🆕 <b>New deal</b> · a deal");
+  });
+
+  it("keeps one Offers message per business and adds each lender under the last", () => {
+    const header = '💰 <b>Offers</b> · <a href="x/deals/d1">Surf\'s Up</a>';
+    const mazal = formatOfferBlock({
+      type: "funder_approved",
+      funder: "Mazal Funders",
+      offers: [option({ termDays: 80, commissionPoints: 12 })],
+      summary: "Approved",
+    });
+    const first = appendOffer(null, header, mazal);
+    expect(first).toEqual({
+      body: `${header}\n\n<b>Mazal Funders</b>\n  • $15,000 · × 1.45 · 80 days · 12 pts`,
+      fresh: true,
+    });
+    const zlur = formatOfferBlock({
+      type: "funder_offer_revised",
+      funder: "Zlur",
+      offers: [option({ advanceAmount: 9000, factorRate: 1.52 })],
+      summary: null,
+    });
+    const second = appendOffer(first.body, header, zlur);
+    expect(second.fresh).toBe(false);
+    expect(second.body.split("\n\n")).toHaveLength(3);
+    expect(second.body.endsWith("<b>Zlur</b> · revised\n  • $9,000 · × 1.52")).toBe(true);
+    // Near Telegram's limit, the next lender starts a fresh message with the header again.
+    expect(appendOffer("x".repeat(3790), header, zlur).fresh).toBe(true);
   });
 
   it("reads the config out of the tenant settings blob, tolerating absence", () => {

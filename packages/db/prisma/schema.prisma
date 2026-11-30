@@ -46,6 +46,7 @@ model Tenant {
   aiRuns                AiRun[]
   commissions           Commission[]
   jobs                  Job[]
+  telegramPosts         TelegramPost[]
   mailboxes             MailboxConnection[]
   apiKeys               ApiKey[]
   emailRules            EmailRule[]
@@ -938,6 +939,24 @@ enum JobStatus {
   RUNNING
   DONE
   FAILED
+}
+
+/// A message the CRM posted to a Telegram chat and keeps editing (the "Offers" message of a
+/// deal grows as lenders answer) instead of posting a new one each time.
+model TelegramPost {
+  id        String   @id @default(cuid())
+  tenantId  String
+  tenant    Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  chatId    String
+  dealId    String
+  kind      String // offers
+  messageId Int
+  /// The HTML text as last sent, so the next lender's offer is appended to it.
+  body      String
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([tenantId, chatId, dealId, kind])
 }
 
 model Job {

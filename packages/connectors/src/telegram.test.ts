@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { sendTelegramMessage, telegramChats, TelegramError } from "./telegram";
+import { editTelegramMessage, sendTelegramMessage, telegramChats, TelegramError } from "./telegram";
 
 const fetchWith = (handler: (url: string, body: unknown) => { status?: number; json: unknown }) =>
   vi.fn(async (url: string, init?: RequestInit) => {
@@ -15,6 +15,16 @@ describe("telegram", () => {
       return { json: { ok: true, result: { message_id: 7 } } };
     });
     expect(await sendTelegramMessage("123:ABC", "-100", "<b>hi</b>", f)).toEqual({ messageId: 7 });
+  });
+
+  it("edits a message it sent before", async () => {
+    const f = fetchWith((url, body) => {
+      expect(url).toBe("https://api.telegram.org/bot123:ABC/editMessageText");
+      expect(body).toMatchObject({ chat_id: "-100", message_id: 7, text: "<b>more</b>" });
+      return { json: { ok: true, result: true } };
+    });
+    await editTelegramMessage("123:ABC", "-100", 7, "<b>more</b>", f);
+    expect(f).toHaveBeenCalledTimes(1);
   });
 
   it("surfaces Telegram's refusal", async () => {

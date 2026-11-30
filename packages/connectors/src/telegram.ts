@@ -49,6 +49,28 @@ export async function sendTelegramMessage(
   return { messageId: r.message_id };
 }
 
+/** Rewrites a message the bot sent earlier (how one "Offers" message grows per deal). */
+export async function editTelegramMessage(
+  token: string,
+  chatId: string | number,
+  messageId: number,
+  html: string,
+  fetchImpl: FetchLike = fetch,
+): Promise<void> {
+  await call(
+    token,
+    "editMessageText",
+    {
+      chat_id: chatId,
+      message_id: messageId,
+      text: html,
+      parse_mode: "HTML",
+      disable_web_page_preview: true,
+    },
+    fetchImpl,
+  );
+}
+
 export interface TelegramChat {
   id: string;
   /** Group title, or the person's name. */
