@@ -10,6 +10,7 @@ export async function purgeTenant(prisma: PrismaClient, tenantId: string): Promi
   const deal = { deal: { tenantId } };
   await prisma.$executeRaw`UPDATE "PurgeFlag" SET "on" = 1 WHERE "id" = 1`;
   try {
+    await prisma.telegramPost.deleteMany({ where: { tenantId } });
     await prisma.whatsAppMessage.deleteMany({ where: { tenantId } });
     await prisma.secureFormToken.deleteMany({ where: { tenantId } });
     await prisma.applicationSignature.deleteMany({ where: { tenantId } });

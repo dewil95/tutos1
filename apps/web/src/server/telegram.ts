@@ -1,5 +1,5 @@
 import type { OfferOption } from "@mca/ai";
-import { escapeTelegramHtml, sendTelegramMessage } from "@mca/connectors";
+import { editTelegramMessage, escapeTelegramHtml, sendTelegramMessage } from "@mca/connectors";
 import { decryptSecret, type Prisma, type PrismaClient } from "@mca/db";
 
 /** What a chat can be told about. */
@@ -185,9 +185,46 @@ export function formatTelegramEvent(
   }
 }
 
+/** Telegram's limit is 4096 characters; a message near it starts a fresh one. */
+const MAX_BODY = 3800;
+
+/** The lender's block inside a deal's "Offers" message. */
+export function formatOfferBlock(e: {
+  type: string;
+  funder: string | null;
+  offers?: OfferOption[] | null;
+  offerInImage?: boolean;
+  summary: string | null;
+}): string {
+  const esc = escapeTelegramHtml;
+  const name = e.funder ? esc(e.funder) : "Lender";
+  const head = `<b>${name}</b>${e.type === "funder_offer_revised" ? " · revised" : ""}`;
+  const options = (e.offers ?? []).map(formatOfferTerms).filter(Boolean);
+  if (options.length) return [head, ...options.map((t) => `  • ${t}`)].join("\n");
+  if (e.offerInImage) return `${head}\n  • terms in a picture or portal link: open the email`;
+  return e.summary ? `${head}\n  • ${esc(e.summary.slice(0, 200))}` : head;
+}
+
 /**
- * Pushes the deal events since the cursor to every chat that wants them. Runs on the cron
- * tick; a chat that fails is skipped this round and tried again next time. Never throws.
+ * The deal's "Offers" message with one more lender under the earlier ones; a null body (no
+ * message yet) or one near Telegram's limit starts a new message with the header.
+ */
+export function appendOffer(
+  body: string | null,
+  header: string,
+  block: string,
+): { body: string; fresh: boolean } {
+  if (body && body.length + block.length + 2 <= MAX_BODY) {
+    return { body: `${body}\n\n${block}`, fresh: false };
+  }
+  return { body: `${header}\n\n${block}`, fresh: true };
+}
+
+/**
+ * Pushes the deal events since the cursor to every chat that wants them. Offers go into one
+ * message per business per chat that the bot keeps editing as more lenders answer; everything
+ * else is one line per event. Runs on the cron tick; a chat that fails is skipped this round
+ * and tried again next time. Never throws.
  */
 export async function pushTelegramUpdates(
   prisma: PrismaClient,
@@ -229,11 +266,59 @@ export async function pushTelegramUpdates(
     : [];
   let sent = 0;
   for (const chat of chats) {
-    const lines = events
-      .filter((e) => {
-        const kind = telegramEventFor(e.type);
-        return kind && chat.events.includes(kind);
-      })
+    const wanted = events.filter((e) => {
+      const kind = telegramEventFor(e.type);
+      return kind && chat.events.includes(kind);
+    });
+    // Offers: one growing message per business.
+    for (const e of wanted.filter((x) => telegramEventFor(x.type) === "offer")) {
+      const p = (e.payload ?? {}) as { funder?: string; summary?: string; activityId?: string };
+      const reply = activities.find((a) => a.id === p.activityId)?.aiSummary as {
+        offers?: OfferOption[];
+        offerInImage?: boolean;
+      } | null;
+      const name = e.deal.merchant.dba ?? e.deal.merchant.legalName;
+      const header = `💰 <b>Offers</b> · ${
+        chat.hideNames
+          ? "a deal"
+          : `<a href="${baseUrl}/deals/${e.dealId}">${escapeTelegramHtml(name)}</a>`
+      }`;
+      const block = formatOfferBlock({
+        type: e.type,
+        funder: p.funder ?? null,
+        offers: reply?.offers ?? null,
+        offerInImage: reply?.offerInImage ?? false,
+        summary: p.summary ?? null,
+      });
+      const key = { tenantId, chatId: chat.id, dealId: e.dealId, kind: "offers" };
+      const post = await prisma.telegramPost.findUnique({
+        where: { tenantId_chatId_dealId_kind: key },
+      });
+      const next = appendOffer(post?.body ?? null, header, block);
+      try {
+        let messageId = post?.messageId ?? null;
+        if (post && !next.fresh) {
+          // Edit in place; a message Telegram no longer lets us edit becomes a new one.
+          await editTelegramMessage(token, chat.id, post.messageId, next.body).catch(async () => {
+            messageId = (await sendTelegramMessage(token, chat.id, next.body)).messageId;
+          });
+        } else {
+          messageId = (await sendTelegramMessage(token, chat.id, next.body)).messageId;
+        }
+        await prisma.telegramPost.upsert({
+          where: { tenantId_chatId_dealId_kind: key },
+          create: { ...key, messageId: messageId!, body: next.body },
+          update: { messageId: messageId!, body: next.body },
+        });
+        sent++;
+      } catch (err) {
+        console.error(
+          `[telegram] offers to ${chat.label || chat.id}: ${err instanceof Error ? err.message : String(err)}`,
+        );
+      }
+    }
+    const lines = wanted
+      .filter((e) => telegramEventFor(e.type) !== "offer")
       .map((e) => {
         const aid = (e.payload as { activityId?: string } | null)?.activityId;
         const reply = activities.find((a) => a.id === aid)?.aiSummary as {
