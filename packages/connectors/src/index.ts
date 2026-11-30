@@ -13,3 +13,4 @@ export * from "./pdf/images";
 export * from "./pdf/application";
 export * from "./pdf/text";
 export * from "./pdf/watermarkDetect";
+export * from "./telegram";
