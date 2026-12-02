@@ -54,7 +54,7 @@ export function HistorySection({
         {mailboxes.map((m) => {
           const s = (m.importState ?? {}) as ImportState;
           const status = s.finishedAt
-            ? `done ${new Date(s.finishedAt).toLocaleString("en-US")} · ${s.total ?? 0} emails`
+            ? `read ${new Date(s.finishedAt).toLocaleString("en-US")} · ${s.total ?? 0} emails · watching for new mail`
             : s.total
               ? `reading… ${s.done ?? 0} of ${s.total} emails`
               : "starting…";
