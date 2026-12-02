@@ -9,6 +9,7 @@ import { storeDealFile } from "@/server/documents";
 import { tenantMailbox } from "@/server/google";
 import { forwardStage } from "@/server/jobs/parseReply";
 import { runDueJobs } from "@/server/jobs/runner";
+import { queueScrubWhenReady } from "@/server/jobs/statementExtract";
 import { ensureRules, renderTemplate } from "@/server/email/rules";
 import { sendTracked } from "@/server/email/send";
 import { emailDryRun, inlineBudgetMs } from "@/server/env";
@@ -106,13 +107,33 @@ export async function analyseDealStatements(dealId: string, form: FormData) {
   });
   if (docs.length === 0)
     redirect(back(dealId, { error: "Tick at least one bank statement to scrub." }));
-  // Re-read the ticked statements (e.g. after fixing a file type), then scrub the whole deal.
-  await prisma.document.updateMany({
-    where: { id: { in: docs.map((d) => d.id) } },
-    data: { extractedAt: null },
-  });
+  // Only with "read the files again" (e.g. after fixing a file) are the ticked statements sent
+  // to the model again; otherwise statements already read keep their reading and the scrub
+  // is recomputed from it, which costs no AI call.
+  const reread = form.get("reread") === "yes";
+  const toRead = reread
+    ? docs
+    : await prisma.document.findMany({
+        where: { id: { in: docs.map((d) => d.id) }, extractedAt: null },
+        select: { id: true },
+      });
+  if (reread) {
+    await prisma.document.updateMany({
+      where: { id: { in: docs.map((d) => d.id) } },
+      data: { extractedAt: null },
+    });
+  }
+  if (toRead.length === 0) {
+    const jobId = await queueScrubWhenReady(prisma, user.tenantId, dealId);
+    after(() =>
+      runDueJobs(prisma, { budgetMs: inlineBudgetMs(), ids: jobId ? [jobId] : [] }).then(
+        () => undefined,
+      ),
+    );
+    redirect(back(dealId, { analysing: "1" }));
+  }
   const jobIds: string[] = [];
-  for (const d of docs) {
+  for (const d of toRead) {
     jobIds.push(
       await enqueueJob(prisma, {
         tenantId: user.tenantId,

@@ -695,8 +695,12 @@ export default async function DealPage({
           <button type="submit" formAction={analyseDealStatements.bind(null, id)}>
             Re-run bank scrub on checked statements
           </button>{" "}
+          <label className="check small">
+            <input type="checkbox" name="reread" value="yes" /> read the files again (AI)
+          </label>{" "}
           <span className="small muted">
-            Statements are scrubbed automatically on arrival; use this after fixing a file.
+            Statements are scrubbed automatically on arrival. Without the tick, the scrub is
+            recomputed from what was already read, at no AI cost.
           </span>
         </p>
       </form>

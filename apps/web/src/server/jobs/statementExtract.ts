@@ -28,21 +28,25 @@ export async function handleStatementExtract(prisma: PrismaClient, job: ClaimedJ
   const file = { data, fileName: doc.fileName };
   const isPdf = doc.mimeType === "application/pdf";
 
-  const [a1, metadata, qa] = await Promise.all([
+  // The PDF's own history first: a bank-produced file never edited needs no second look.
+  const metadata = isPdf ? await inspectPdf(data) : null;
+  const cleanPdf = metadata !== null && metadata.flags.length === 0;
+  const [a1, qa] = await Promise.all([
     runStatementExtraction(client, {
       files: [file],
       effort: "medium",
       tenantId: doc.tenantId,
       dealId: doc.dealId,
     }),
-    isPdf ? inspectPdf(data) : Promise.resolve(null),
-    // The integrity check is a second opinion; its failure must not block the scrub.
-    runDocumentQa(client, { file, tenantId: doc.tenantId, dealId: doc.dealId }).catch(
-      (err: unknown) => {
-        console.warn(`[A4] ${doc.id}: ${err instanceof Error ? err.message : String(err)}`);
-        return null;
-      },
-    ),
+    cleanPdf
+      ? Promise.resolve(null)
+      : // The integrity check is a second opinion; its failure must not block the scrub.
+        runDocumentQa(client, { file, tenantId: doc.tenantId, dealId: doc.dealId }).catch(
+          (err: unknown) => {
+            console.warn(`[A4] ${doc.id}: ${err instanceof Error ? err.message : String(err)}`);
+            return null;
+          },
+        ),
   ]);
 
   const verdict = classifyExtraction(a1.data);
@@ -62,7 +66,11 @@ export async function handleStatementExtract(prisma: PrismaClient, job: ClaimedJ
     where: { id: doc.id },
     data: {
       extraction: a1.data as unknown as Prisma.InputJsonObject,
-      fraudFlags: { metadata, qa: qa?.data ?? null } as unknown as Prisma.InputJsonObject,
+      fraudFlags: {
+        metadata,
+        qa: qa?.data ?? null,
+        ...(cleanPdf ? { qaSkipped: "clean PDF history" } : {}),
+      } as unknown as Prisma.InputJsonObject,
       extractedAt: new Date(),
       ...(verdict.kind === "statement"
         ? {
