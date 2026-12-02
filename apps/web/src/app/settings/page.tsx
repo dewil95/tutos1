@@ -12,6 +12,7 @@ import { ApplicationSection } from "./ApplicationSection";
 import { HistorySection } from "./HistorySection";
 import { TeamSection } from "./TeamSection";
 import { UnmatchedMailSection } from "./UnmatchedMailSection";
+import { QueueSection } from "./QueueSection";
 import { TelegramSection } from "./TelegramSection";
 import { serverStatus } from "@/server/serverUsage";
 import { revokeApiKey } from "./apiKeyActions";
@@ -291,6 +292,8 @@ export default async function SettingsPage({
           </form>
         ) : null}
       </section>
+
+      <QueueSection tenantId={user.tenantId} />
 
       <UnmatchedMailSection tenantId={user.tenantId} />
 
