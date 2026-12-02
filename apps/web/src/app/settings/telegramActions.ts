@@ -58,7 +58,7 @@ export async function findTelegramChats() {
     redirect(
       back({
         tgError:
-          "No chats yet. In Telegram, open the bot and press Start (or add it to a group and write anything), then look again.",
+          "No chats yet. In Telegram, open the bot and press Start; in a group, send /start@<bot name> (a bot only sees commands there). Telegram keeps these for 24 hours. Or type the chat id below.",
       }),
     );
   redirect(
