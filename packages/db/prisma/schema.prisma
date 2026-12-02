@@ -927,6 +927,7 @@ model AiRun {
 
   @@index([tenantId, job, createdAt])
   @@index([dealId])
+  @@index([inputHash, createdAt])
 }
 
 // ---------------------------------------------------------------------------

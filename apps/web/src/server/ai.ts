@@ -1,5 +1,6 @@
 import { createLlmClient, setModelOverrides, type AiRunRecord, type LlmClient } from "@mca/ai";
 import type { PrismaClient } from "@mca/db";
+import { ReusingLlmClient } from "./aiReuse";
 
 /** The model ids saved in Settings (Tenant.settings.ai.models), if any. */
 export function aiModelSettings(settings: unknown): { primary?: string; fast?: string } {
@@ -45,5 +46,6 @@ export function aiRunSink(prisma: PrismaClient) {
 }
 
 export function llmClient(prisma: PrismaClient): LlmClient {
-  return createLlmClient({ sink: aiRunSink(prisma) });
+  // Same input again (retry, re-match, re-run): the stored answer, no model call.
+  return new ReusingLlmClient(createLlmClient({ sink: aiRunSink(prisma) }), prisma);
 }
