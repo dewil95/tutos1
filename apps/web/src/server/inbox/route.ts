@@ -104,7 +104,7 @@ export function fundersAddressed(
 const norm = (s: string) =>
   s
     .toLowerCase()
-    .replace(/\b(llc|inc|corp|co|ltd|l\.l\.c)\b\.?/g, "")
+    .replace(/\b(llc|inc|corp|co|ltd|l\.l\.c|dba|d\/b\/a)\b\.?/g, "")
     .replace(/[^a-z0-9]+/g, " ")
     .trim();
 
@@ -123,6 +123,10 @@ export function mentionScore(subject: string, name: string | null): number {
   if (words.length >= 3) {
     const head = words.slice(0, 3).join(" ");
     if (s.includes(` ${head}`)) return head.length;
+    // "MONCADA CLEANING" for "Moncada Cleaning Services LLC": two distinctive words will do.
+    const [w1, w2] = words;
+    if (w1!.length >= 5 && w2!.length >= 5 && s.includes(` ${w1} ${w2} `))
+      return w1!.length + w2!.length;
   }
   return 0;
 }

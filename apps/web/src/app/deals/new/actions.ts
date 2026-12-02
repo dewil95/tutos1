@@ -28,6 +28,12 @@ class AlreadyUploaded extends Error {
 }
 
 const isFile = (f: FormDataEntryValue): f is File => f instanceof File && f.size > 0;
+
+/**
+ * Uploads of the same file still being created (a double click lands two requests within a
+ * second, before either deal exists): the second waits for the first and opens its deal.
+ */
+const inflight = new Map<string, Promise<string>>();
 /**
  * "New deal from an application": the merchant's application from another company is saved
  * to Drive as team-only (it is never sent to lenders), AI reads it into the merchant, owners
@@ -50,6 +56,7 @@ export async function createDealFromApplication(form: FormData) {
   const signedAt = new Date();
 
   let target: string;
+  const settle: { done?: (id: string) => void; fail?: (e: unknown) => void } = {};
   try {
     if (appFiles.length === 0) throw new Error("Choose the merchant's application file.");
     if (!drawn) throw new Error("The merchant signs in the box before the upload.");
@@ -97,6 +104,18 @@ export async function createDealFromApplication(form: FormData) {
       }
       throw new AlreadyUploaded(twin.dealId);
     }
+    const inflightKey = `${user.tenantId}:${sha256}`;
+    const running = inflight.get(inflightKey);
+    if (running) throw new AlreadyUploaded(await running);
+    const pending = new Promise<string>((done, fail) => {
+      settle.done = done;
+      settle.fail = fail;
+    });
+    inflight.set(inflightKey, pending);
+    void pending.then(
+      () => inflight.delete(inflightKey),
+      () => inflight.delete(inflightKey),
+    );
     let mailbox;
     try {
       mailbox = await tenantMailbox(prisma, user.tenantId);
@@ -184,7 +203,9 @@ export async function createDealFromApplication(form: FormData) {
     );
     // Step 2 on New deal: the merchant checks and signs Ascend's application right there.
     target = `/deals/new?deal=${deal.id}`;
+    settle.done?.(deal.id);
   } catch (err) {
+    settle.fail?.(err);
     const message = err instanceof Error ? err.message : String(err);
     target =
       err instanceof AlreadyUploaded

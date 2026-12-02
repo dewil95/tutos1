@@ -9,6 +9,7 @@ import {
   reviewSnapshot,
 } from "@/server/webApplication";
 import { SignaturePad } from "@/app/application/[token]/SignaturePad";
+import { SubmitButton } from "@/app/SubmitButton";
 import { applySignatureAtUpload } from "../[id]/applicationActions";
 import { createDealFromApplication } from "./actions";
 
@@ -278,9 +279,9 @@ export default async function NewDealPage({
                 upload.
               </p>
             </div>
-            <button type="submit" className="primary">
+            <SubmitButton busy="Uploading and reading… one moment">
               Upload, read and sign
-            </button>
+            </SubmitButton>
           </form>
         </>
       )}

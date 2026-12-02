@@ -34,16 +34,19 @@ export async function inspectPdf(data: Buffer): Promise<PdfInspection> {
       flags: [{ code: "UNREADABLE", message: "The PDF could not be opened to check its history." }],
     };
   }
-  const producer = doc.getProducer() ?? null;
-  const creator = doc.getCreator() ?? null;
-  // Some banks write dates like "9/1/2026 04:10:24", which pdf-lib refuses: treat as unknown.
-  const date = (get: () => Date | undefined) => {
+  // Some bank exports have no Info dictionary at all, or odd values in it (pdf-lib then
+  // throws "Expected instance of PDFDict, but got undefined"), and some write dates like
+  // "9/1/2026 04:10:24", which pdf-lib refuses: every read is "unknown" rather than a crash.
+  const safe = <T>(get: () => T | undefined): T | null => {
     try {
       return get() ?? null;
     } catch {
       return null;
     }
   };
+  const producer = safe(() => doc.getProducer());
+  const creator = safe(() => doc.getCreator());
+  const date = (get: () => Date | undefined) => safe(get);
   const created = date(() => doc.getCreationDate());
   const modified = date(() => doc.getModificationDate());
   const flags: PdfInspection["flags"] = [];
@@ -63,12 +66,12 @@ export async function inspectPdf(data: Buffer): Promise<PdfInspection> {
     });
   }
   return {
-    pageCount: doc.getPageCount(),
+    pageCount: safe(() => doc.getPageCount()),
     producer,
     creator,
     createdAt: created?.toISOString() ?? null,
     modifiedAt: modified?.toISOString() ?? null,
-    encrypted: doc.isEncrypted,
+    encrypted: safe(() => doc.isEncrypted) ?? false,
     flags,
   };
 }
