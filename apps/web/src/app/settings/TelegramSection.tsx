@@ -1,6 +1,7 @@
 import { getPrisma } from "@mca/db";
 import { TELEGRAM_EVENTS, telegramConfig } from "@/server/telegram";
 import {
+  catchUpTelegram,
   findTelegramChats,
   removeTelegramChat,
   saveTelegramChat,
@@ -89,6 +90,14 @@ export async function TelegramSection({
         </details>
       ))}
 
+      {canEdit && cfg.token && cfg.chats.length ? (
+        <form action={catchUpTelegram} className="row small">
+          <span className="muted">Catch up: post what the chats subscribe to from the last</span>
+          <input name="days" inputMode="numeric" defaultValue={3} size={2} aria-label="Days" />
+          <span className="muted">days</span>
+          <button type="submit">Post them</button>
+        </form>
+      ) : null}
       {canEdit && cfg.token ? (
         <>
           <h3>3. Add a chat</h3>
