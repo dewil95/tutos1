@@ -1,4 +1,4 @@
-import { currentProvider, modelFor } from "@mca/ai";
+import { currentProvider, fallbackModelFor, modelFor } from "@mca/ai";
 import { getPrisma } from "@mca/db";
 import { aiModelSettings } from "@/server/ai";
 import { runWaitingJobsNow, saveAiModels } from "./aiModelActions";
@@ -34,6 +34,19 @@ export async function AiModelsSection({
       <p className="small">
         In use now: primary <code>{modelFor(provider, "primary")}</code> · fast{" "}
         <code>{modelFor(provider, "fast")}</code>
+        {provider === "gemini" ? (
+          <>
+            {" "}
+            · when Gemini cannot answer (quota, key, outage):{" "}
+            {process.env.ANTHROPIC_API_KEY ? (
+              <>
+                Claude <code>{fallbackModelFor("primary")}</code> takes over
+              </>
+            ) : (
+              <strong>no fallback (set ANTHROPIC_API_KEY on the server)</strong>
+            )}
+          </>
+        ) : null}
       </p>
       {canEdit ? (
         <>
