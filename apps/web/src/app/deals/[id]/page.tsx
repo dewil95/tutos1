@@ -9,6 +9,7 @@ import { defaultPackage } from "@/server/documents";
 import { emailDryRun } from "@/server/env";
 import { nextStep } from "@/server/nextStep";
 import { latestOffer, latestReply, loggedActivityIds, repliesFor } from "@/server/replies";
+import { portalLinkFrom } from "@/server/telegram";
 import { positionsToText } from "@/server/submissions";
 import { pendingUploadSignature, reviewSnapshot } from "@/server/webApplication";
 import { dealProfile, lenderHistory, lenderRows } from "@/server/lenders";
@@ -463,8 +464,18 @@ export default async function DealPage({
                             <div>{reply.r.summary}</div>
                             {reply.r.offerInImage ? (
                               <div className="warn">
-                                The offer is in an image or a portal link: open the email to read
-                                it.
+                                Offer received: the terms are in the lender&apos;s portal.{" "}
+                                {portalLinkFrom(reply.a.body) ? (
+                                  <a
+                                    href={portalLinkFrom(reply.a.body)!}
+                                    target="_blank"
+                                    rel="noreferrer"
+                                  >
+                                    Open the portal
+                                  </a>
+                                ) : (
+                                  "No link in the email: open the email."
+                                )}
                               </div>
                             ) : null}
                             {reply.r.forwardedToAlternateFunder ? (

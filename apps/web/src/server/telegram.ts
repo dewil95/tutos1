@@ -189,11 +189,34 @@ export function formatTelegramEvent(
 const MAX_BODY = 3800;
 
 /** The lender's block inside a deal's "Offers" message. */
+/**
+ * The link to the lender's portal in an email, when the terms live there: the first link that
+ * looks like a portal/offer page, skipping unsubscribe, pictures and tracking pixels.
+ */
+export function portalLinkFrom(body: string | null | undefined): string | null {
+  if (!body) return null;
+  const links = [...body.matchAll(/https?:\/\/[^\s<>"')\]]+/gi)]
+    .map((m) => m[0].replace(/[.,;:!?]+$/, ""))
+    .filter(
+      (u) =>
+        !/unsubscribe|optout|opt-out|\.(png|jpe?g|gif|svg|webp)(\?|$)|fonts\.googleapis|pixel|track|mailto:/i.test(
+          u,
+        ),
+    );
+  if (links.length === 0) return null;
+  const score = (u: string) =>
+    (/portal|offer|approv|review|accept|deal|login|sign-?in|app\./i.test(u) ? 2 : 0) +
+    (/google\.com\/url|safelinks|click\./i.test(u) ? -1 : 0);
+  return links.sort((a, b) => score(b) - score(a))[0] ?? null;
+}
+
 export function formatOfferBlock(e: {
   type: string;
   funder: string | null;
   offers?: OfferOption[] | null;
   offerInImage?: boolean;
+  /** Where the terms are when they are not in the email: the lender's portal. */
+  portalUrl?: string | null;
   summary: string | null;
 }): string {
   const esc = escapeTelegramHtml;
@@ -201,7 +224,11 @@ export function formatOfferBlock(e: {
   const head = `<b>${name}</b>${e.type === "funder_offer_revised" ? " · revised" : ""}`;
   const options = (e.offers ?? []).map(formatOfferTerms).filter(Boolean);
   if (options.length) return [head, ...options.map((t) => `  • ${t}`)].join("\n");
-  if (e.offerInImage) return `${head}\n  • terms in a picture or portal link: open the email`;
+  if (e.offerInImage) {
+    return e.portalUrl
+      ? `${head}\n  • offer received: the terms are in the lender's portal → <a href="${esc(e.portalUrl)}">open it</a>`
+      : `${head}\n  • offer received: the terms are in the lender's portal (no link in the email; open the email)`;
+  }
   return e.summary ? `${head}\n  • ${esc(e.summary.slice(0, 200))}` : head;
 }
 
@@ -261,7 +288,7 @@ export async function pushTelegramUpdates(
   const activities = activityIds.length
     ? await prisma.activity.findMany({
         where: { id: { in: activityIds } },
-        select: { id: true, aiSummary: true },
+        select: { id: true, aiSummary: true, body: true },
       })
     : [];
   let sent = 0;
@@ -273,7 +300,8 @@ export async function pushTelegramUpdates(
     // Offers: one growing message per business.
     for (const e of wanted.filter((x) => telegramEventFor(x.type) === "offer")) {
       const p = (e.payload ?? {}) as { funder?: string; summary?: string; activityId?: string };
-      const reply = activities.find((a) => a.id === p.activityId)?.aiSummary as {
+      const act = activities.find((a) => a.id === p.activityId);
+      const reply = act?.aiSummary as {
         offers?: OfferOption[];
         offerInImage?: boolean;
       } | null;
@@ -288,6 +316,7 @@ export async function pushTelegramUpdates(
         funder: p.funder ?? null,
         offers: reply?.offers ?? null,
         offerInImage: reply?.offerInImage ?? false,
+        portalUrl: reply?.offerInImage ? portalLinkFrom(act?.body) : null,
         summary: p.summary ?? null,
       });
       const key = { tenantId, chatId: chat.id, dealId: e.dealId, kind: "offers" };

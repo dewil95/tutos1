@@ -4,6 +4,7 @@ import {
   formatOfferBlock,
   formatOfferTerms,
   formatTelegramEvent,
+  portalLinkFrom,
   telegramConfig,
   telegramEventFor,
 } from "./telegram";
@@ -131,6 +132,31 @@ describe("telegram updates", () => {
     expect(second.body.endsWith("<b>Zlur</b> · revised\n  • $9,000 · × 1.52")).toBe(true);
     // Near Telegram's limit, the next lender starts a fresh message with the header again.
     expect(appendOffer("x".repeat(3790), header, zlur).fresh).toBe(true);
+  });
+
+  it("points at the lender's portal when the terms live there", () => {
+    const body =
+      "Your PreApproved offers are ready. Review & accept: https://portal.fundingmetrics.com/offers/abc123?x=1. Logo: https://cdn.x.com/logo.png — unsubscribe https://x.com/unsubscribe";
+    expect(portalLinkFrom(body)).toBe("https://portal.fundingmetrics.com/offers/abc123?x=1");
+    expect(portalLinkFrom("no links here")).toBeNull();
+    const withLink = formatOfferBlock({
+      type: "funder_approved",
+      funder: "Lendini",
+      offerInImage: true,
+      portalUrl: "https://portal.fundingmetrics.com/offers/abc123",
+      summary: "Offers ready in the portal",
+    });
+    expect(withLink).toBe(
+      '<b>Lendini</b>\n  • offer received: the terms are in the lender\'s portal → <a href="https://portal.fundingmetrics.com/offers/abc123">open it</a>',
+    );
+    expect(
+      formatOfferBlock({
+        type: "funder_approved",
+        funder: "Lendini",
+        offerInImage: true,
+        summary: null,
+      }),
+    ).toContain("no link in the email");
   });
 
   it("reads the config out of the tenant settings blob, tolerating absence", () => {
