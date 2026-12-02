@@ -94,11 +94,28 @@ export async function TelegramSection({
           <h3>3. Add a chat</h3>
           <p className="small muted">
             In Telegram, open the bot and press <strong>Start</strong> (for your own updates), or
-            add the bot to a group and write anything in it. Then:
+            add the bot to a group and send{" "}
+            <code>
+              /start@{"<"}bot name{">"}
+            </code>{" "}
+            in it (a bot in a group only sees commands and mentions). Telegram keeps these for 24
+            hours. Then:
           </p>
           <form action={findTelegramChats}>
             <button type="submit">Look for chats that wrote to the bot</button>
           </form>
+          <details className="rule">
+            <summary className="small muted">Or type the chat id yourself</summary>
+            <p className="small muted">
+              A group&apos;s id is a negative number (for example -5461269297); your own chat&apos;s
+              is positive. Any bot that shows ids, such as @userinfobot, tells you yours.
+            </p>
+            <ChatForm
+              chat={{ id: "", label: "", hideNames: false, events: DEFAULT_EVENTS }}
+              buttonLabel="Add this chat"
+              editableId
+            />
+          </details>
           {found.map((f) => (
             <details key={f.id} className="rule" open>
               <summary>
@@ -119,14 +136,23 @@ export async function TelegramSection({
 function ChatForm({
   chat,
   buttonLabel,
+  editableId = false,
 }: {
   chat: { id: string; label: string; hideNames: boolean; events: readonly string[] };
   buttonLabel: string;
+  /** The chat id typed by hand instead of picked from Telegram's list. */
+  editableId?: boolean;
 }) {
   return (
     <form action={saveTelegramChat} className="stack small">
-      <input type="hidden" name="chatId" value={chat.id} />
+      {editableId ? null : <input type="hidden" name="chatId" value={chat.id} />}
       <div className="row">
+        {editableId ? (
+          <label className="field">
+            Chat id
+            <input name="chatId" inputMode="numeric" placeholder="-5461269297" required />
+          </label>
+        ) : null}
         <label className="field">
           Name
           <input name="label" defaultValue={chat.label} />
