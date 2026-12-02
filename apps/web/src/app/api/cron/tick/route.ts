@@ -30,9 +30,9 @@ async function tick(req: Request) {
     select: { id: true, tenantId: true, purpose: true, importState: true },
   });
   for (const m of mailboxes) {
-    if (m.purpose === "history") {
-      // Past mail is imported a batch per tick until done.
-      if ((m.importState as { finishedAt?: string } | null)?.finishedAt) continue;
+    if (m.purpose === "history" && !(m.importState as { finishedAt?: string } | null)?.finishedAt) {
+      // Past mail is imported a batch per tick until done; after that the mailbox is watched
+      // live by the ordinary inbox check below.
       await enqueueJob(prisma, {
         tenantId: m.tenantId,
         type: "HISTORY_IMPORT",

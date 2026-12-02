@@ -43,6 +43,8 @@ export interface InboxCtx {
    * no attachments (files live in the funding mailbox's Drive).
    */
   history: boolean;
+  /** A history mailbox watched live after its import: same rules, deals marked email_watch. */
+  watch: boolean;
   /** What this run imported (shown in Settings for history imports). */
   stats: { submissions: number; replies: number; positions: number };
 }
@@ -51,7 +53,7 @@ type Ctx = InboxCtx;
 export async function inboxContext(
   prisma: PrismaClient,
   connection: MailboxConnection,
-  opts: { history: boolean },
+  opts: { history: boolean; watch?: boolean },
 ): Promise<InboxCtx> {
   const funders = await prisma.funder.findMany({
     where: { tenantId: connection.tenantId, isActive: true },
@@ -64,6 +66,7 @@ export async function inboxContext(
     funders: funders.map((f) => ({ ...f, emailDomains: asList(f.emailDomains) })),
     ownDomain: domainOf(connection.email) || allowedEmailDomain(),
     history: opts.history,
+    watch: !!opts.watch,
     stats: { submissions: 0, replies: 0, positions: 0 },
   };
 }
@@ -79,8 +82,12 @@ export async function handleInboxSync(prisma: PrismaClient, job: ClaimedJob): Pr
   const { mailboxId } = job.payload as unknown as InboxSyncPayload;
   const connection = await prisma.mailboxConnection.findUnique({ where: { id: mailboxId } });
   if (!connection) throw new PermanentJobError(`mailbox ${mailboxId} not found`);
-  if (connection.purpose === "history") return; // read by HISTORY_IMPORT instead
-  const ctx = await inboxContext(prisma, connection, { history: false });
+  // A mailbox connected to learn from: the one-time import first (HISTORY_IMPORT), then it is
+  // watched live with the same read-only rules, so submissions the team sends from it and the
+  // lenders' answers reach the CRM too.
+  const watch = connection.purpose === "history";
+  if (watch && !(connection.importState as { finishedAt?: string } | null)?.finishedAt) return;
+  const ctx = await inboxContext(prisma, connection, { history: watch, watch });
 
   const { messages, nextCursor } = await ctx.mailbox.gmail.sync(connection.historyId);
   for (const m of messages) await ingest(ctx, m);
@@ -299,7 +306,7 @@ async function importOutbound(ctx: Ctx, m: InboundEmail, merchantName: string) {
         merchantId: merchant.id,
         stage: "SUBMITTED",
         sourceThreadId: m.threadId,
-        ...(ctx.history ? { source: "email_history" } : {}),
+        ...(ctx.history ? { source: ctx.watch ? "email_watch" : "email_history" } : {}),
         createdAt: m.receivedAt,
       },
     }));

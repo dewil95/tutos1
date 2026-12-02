@@ -1,17 +1,18 @@
-import { textBlock, type StructuredCallResult, type LlmClient } from "../llm";
+import { pdfBlock, textBlock, type StructuredCallResult, type LlmClient } from "../llm";
 
 import { FunderReplySchema, type FunderReply } from "../schemas/funderReply";
 
-export const A8_PROMPT_VERSION = "a8.v2";
+export const A8_PROMPT_VERSION = "a8.v3";
 
-export const A8_SYSTEM = `You classify emails that MCA funders send back to a broker (ISO) about a submitted deal, and extract the structured facts. You receive the subject, sender, and plain-text body. Produce JSON per the schema.
+export const A8_SYSTEM = `You classify emails that MCA funders send back to a broker (ISO) about a submitted deal, and extract the structured facts. You receive the subject, sender, and plain-text body, and sometimes the files attached to the email (offer sheets, approval grids, pictures of a grid) as PDFs. Produce JSON per the schema.
 
 Reading the email:
 - Classify only the sender's newest message. Quoted history starts at lines like "On ... wrote:", "From:", "-----Original Message-----", "Sent from" or the Spanish "El ... escribió:" — ignore everything quoted, including other lenders' replies (several lenders often answer in the same thread when the broker sent the file by BCC).
 - The decision can be in the subject: "Decline: New Deal Submission - X", "Decline Notice: X", "RE: Declined - X" → DECLINED; "On Hold: ..." with a "Determination: need ..." → STIP_REQUEST.
 - Ignore boilerplate: signatures, disclaimers, standing policy text (early-payoff discounts, origination policy, clawback terms in a signature) and generic lists such as "COMMON DECLINE REASONS" printed under the real "REASON FOR DECLINE". Copy only the reason that applies to this file.
 - The broker's own negotiation lines quoted in the email ("can we match 35k 75 days?") are not offers.
-- If the lender says the offer is attached as an image or only in a portal/HTML link and the numbers are not in the text, set offerInImage=true and do not invent numbers.
+- Attached files are part of the reply: read every option row from an attached offer sheet or picture exactly as you would from the body.
+- If the lender says the offer is attached or only in a portal/HTML link and the numbers are in neither the text nor an attached file, set offerInImage=true and do not invent numbers.
 
 Intent rules:
 - ACKNOWLEDGED: templated receipt ("SUBMISSION RECEIVED", "FILE IN REVIEW", "Thank you for submitting your deal. We have received your submission"), even when it arrives as a new thread.
@@ -43,6 +44,8 @@ export interface A8Input {
   body: string;
   /** Known funder name if the sender domain is already mapped; helps disambiguation. */
   knownFunderName?: string | null;
+  /** Files attached to the email, already as PDFs (pictures converted), small ones only. */
+  attachments?: { fileName: string; data: Buffer }[];
   tenantId?: string;
   dealId?: string;
 }
@@ -58,7 +61,10 @@ export async function runFunderReplyParsing(
     job: "A8_INBOUND_PARSING",
     promptVersion: A8_PROMPT_VERSION,
     system: A8_SYSTEM,
-    user: [textBlock(`${header}\n\n--- BODY ---\n${input.body}`)],
+    user: [
+      textBlock(`${header}\n\n--- BODY ---\n${input.body}`),
+      ...(input.attachments ?? []).map((a) => pdfBlock(a.data, a.fileName)),
+    ],
     schema: FunderReplySchema,
     // High-volume (every funder email): fast tier. Offers are re-checked by a human on the
     // confirm screen before they become Offer rows, so a cheaper model is acceptable here.

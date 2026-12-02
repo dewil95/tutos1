@@ -1,6 +1,8 @@
 import { runFunderReplyParsing, type FunderReply } from "@mca/ai";
+import { imagesToPdf } from "@mca/connectors";
 import type { ClaimedJob, DealStage, Prisma, PrismaClient, SubmissionStatus } from "@mca/db";
 import { llmClient } from "../ai";
+import { tenantMailbox } from "../google";
 import { PermanentJobError } from "./errors";
 
 export interface ParseReplyPayload {
@@ -76,6 +78,49 @@ export function advanceStage(current: DealStage, intent: FunderReply["intent"]):
 }
 
 /**
+ * The files the lender attached to this email (offer sheets, pictures of a grid), from the
+ * deal's Drive folder, as PDFs for the model. Small ones only; a Drive problem just means the
+ * reply is read from its text, as before.
+ */
+async function replyAttachments(
+  prisma: PrismaClient,
+  activity: { id: string; tenantId: string; dealId: string | null; externalId: string | null },
+): Promise<{ fileName: string; data: Buffer }[]> {
+  if (!activity.externalId || !activity.dealId) return [];
+  const files = await prisma.document.findMany({
+    where: {
+      dealId: activity.dealId,
+      gmailMessageId: activity.externalId,
+      uploadedVia: "funder_email",
+      mimeType: { in: ["application/pdf", "image/jpeg", "image/png"] },
+      sizeBytes: { lte: 6_000_000 },
+    },
+    orderBy: { createdAt: "asc" },
+    take: 4,
+  });
+  if (files.length === 0) return [];
+  const out: { fileName: string; data: Buffer }[] = [];
+  try {
+    const mailbox = await tenantMailbox(prisma, activity.tenantId);
+    for (const f of files) {
+      const data = await mailbox.drive.download(f.driveFileId);
+      out.push({
+        fileName: f.fileName,
+        data:
+          f.mimeType === "application/pdf"
+            ? data
+            : await imagesToPdf([{ mimeType: f.mimeType, data }]),
+      });
+    }
+  } catch (err) {
+    console.warn(
+      `[A8] ${activity.id}: attachments skipped: ${err instanceof Error ? err.message : String(err)}`,
+    );
+  }
+  return out;
+}
+
+/**
  * Runs A8 (Gemini Flash by default) on one lender email and applies the result. Offer numbers
  * are stored on the activity for a human to confirm on the deal page; they do not become Offer
  * rows automatically.
@@ -96,6 +141,7 @@ export async function handleParseReply(prisma: PrismaClient, job: ClaimedJob): P
     subject: activity.subject ?? "",
     from: activity.fromAddress ?? "",
     body: activity.body ?? "",
+    attachments: await replyAttachments(prisma, activity),
     knownFunderName: sub.funder.name,
     tenantId: activity.tenantId,
     dealId: sub.dealId,
