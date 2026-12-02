@@ -1,4 +1,4 @@
-import { runFunderReplyParsing, type FunderReply } from "@mca/ai";
+import { classifyReplyByRules, runFunderReplyParsing, type FunderReply } from "@mca/ai";
 import { imagesToPdf } from "@mca/connectors";
 import type { ClaimedJob, DealStage, Prisma, PrismaClient, SubmissionStatus } from "@mca/db";
 import { llmClient } from "../ai";
@@ -131,21 +131,34 @@ export async function handleParseReply(prisma: PrismaClient, job: ClaimedJob): P
     prisma.activity.findUnique({ where: { id: activityId } }),
     prisma.submission.findUnique({
       where: { id: submissionId },
-      include: { funder: true, deal: true },
+      include: { funder: true, deal: { include: { merchant: true } } },
     }),
   ]);
   if (!activity || !sub) throw new PermanentJobError("activity or submission not found");
   if (activity.aiSummary) return; // already parsed
 
-  const { data } = await runFunderReplyParsing(llmClient(prisma), {
+  // Templated receipts, templated declines and marketing are read by rules, for free; only
+  // emails that may carry terms or asks go to the model.
+  const byRules = classifyReplyByRules({
     subject: activity.subject ?? "",
-    from: activity.fromAddress ?? "",
     body: activity.body ?? "",
-    attachments: await replyAttachments(prisma, activity),
+    from: activity.fromAddress ?? "",
     knownFunderName: sub.funder.name,
-    tenantId: activity.tenantId,
-    dealId: sub.dealId,
+    merchantName: sub.deal.merchant?.dba ?? sub.deal.merchant?.legalName ?? null,
   });
+  const data =
+    byRules ??
+    (
+      await runFunderReplyParsing(llmClient(prisma), {
+        subject: activity.subject ?? "",
+        from: activity.fromAddress ?? "",
+        body: activity.body ?? "",
+        attachments: await replyAttachments(prisma, activity),
+        knownFunderName: sub.funder.name,
+        tenantId: activity.tenantId,
+        dealId: sub.dealId,
+      })
+    ).data;
 
   // Dates follow the email, so imported history keeps its real timeline (reply speed, clawback).
   const now = activity.occurredAt;
@@ -211,12 +224,13 @@ export async function handleParseReply(prisma: PrismaClient, job: ClaimedJob): P
       data: {
         dealId: sub.dealId,
         type: `funder_${data.intent.toLowerCase()}`,
-        actorType: "ai",
+        actorType: byRules ? "system" : "ai",
         payload: {
           submissionId: sub.id,
           funder: sub.funder.name,
           summary: data.summary,
           activityId,
+          ...(byRules ? { readBy: "rules" } : {}),
         },
       },
     });
