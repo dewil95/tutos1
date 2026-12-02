@@ -19,6 +19,12 @@ import { estimateCostUsd, modelFor, type TokenUsage } from "../models";
 /** Beta flag for the server-side refusal fallback (`fallbacks: "default"`). */
 const FALLBACK_BETA = "server-side-fallback-2026-07-01";
 
+/**
+ * An explicit request timeout: without one the SDK refuses non-streaming calls that allow a
+ * long answer (statement reading allows 32k tokens) with "Streaming is required".
+ */
+const LONG_REQUEST_MS = 10 * 60_000;
+
 export interface ClaudeClientOptions {
   anthropic?: Anthropic;
   sink?: AiRunSink;
@@ -92,12 +98,15 @@ export class ClaudeClient implements LlmClient {
     let raw: Anthropic.Beta.BetaMessage;
     try {
       raw = this.enableFallbacks
-        ? await this.anthropic.beta.messages.create({
-            ...params,
-            betas: [FALLBACK_BETA],
-            fallbacks: "default",
-          } as Anthropic.Beta.MessageCreateParamsNonStreaming)
-        : await this.anthropic.beta.messages.create(params);
+        ? await this.anthropic.beta.messages.create(
+            {
+              ...params,
+              betas: [FALLBACK_BETA],
+              fallbacks: "default",
+            } as Anthropic.Beta.MessageCreateParamsNonStreaming,
+            { timeout: LONG_REQUEST_MS },
+          )
+        : await this.anthropic.beta.messages.create(params, { timeout: LONG_REQUEST_MS });
     } catch (err) {
       await this.sink({
         ...base,

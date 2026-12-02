@@ -72,6 +72,19 @@ describe("ClaudeClient.structured", () => {
     expect((params as unknown as Record<string, unknown>).fallbacks).toBeUndefined();
   });
 
+  it("sets a request timeout so long answers (statements) are not refused by the SDK", async () => {
+    const { client, create } = clientWith(fakeMessage({}), () => undefined);
+    await client.structured({
+      job: "A1_STATEMENT_EXTRACTION",
+      promptVersion: "test.v1",
+      system: "stable instructions",
+      user: [{ type: "text", text: "question" }],
+      schema,
+      maxTokens: 32_000,
+    });
+    expect(create.mock.calls[0]![1]).toMatchObject({ timeout: 600_000 });
+  });
+
   it("converts provider-neutral PDF parts into document blocks", async () => {
     const { client, create } = clientWith(fakeMessage({}), () => undefined);
     await client.structured({
