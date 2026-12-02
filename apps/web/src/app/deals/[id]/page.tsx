@@ -450,7 +450,9 @@ export default async function DealPage({
                             Reply received ·{" "}
                             {j.status === "FAILED"
                               ? `the AI could not read it${j.lastError ? ` (${j.lastError.slice(0, 120)})` : ""}`
-                              : "being read"}
+                              : j.lastError
+                                ? `waiting: ${j.lastError.slice(0, 140)}`
+                                : "being read"}
                             {j.status === "FAILED" ? (
                               <form action={retryReply.bind(null, id)} className="inline">
                                 <input type="hidden" name="jobId" value={j.id} />{" "}

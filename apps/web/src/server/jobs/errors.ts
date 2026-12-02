@@ -52,8 +52,8 @@ export function humanizeJobError(err: unknown, retryAt?: Date): string {
   return String(err).slice(0, 500);
 }
 
-/** The quota wait, kept between 5 minutes and 6 hours whatever Google says. */
+/** The quota wait: what Google asks for, kept between 20 seconds and 6 hours. */
 export function quotaRetryAt(err: AiQuotaError, now: Date = new Date()): Date {
-  const ms = Math.min(6 * 3_600_000, Math.max(5 * 60_000, err.retryAfterMs));
+  const ms = Math.min(6 * 3_600_000, Math.max(20_000, err.retryAfterMs));
   return new Date(now.getTime() + ms);
 }
