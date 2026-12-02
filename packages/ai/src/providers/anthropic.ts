@@ -2,7 +2,9 @@ import Anthropic from "@anthropic-ai/sdk";
 import { z } from "zod";
 import {
   AiOutputError,
+  AiQuotaError,
   AiRefusalError,
+  AiUnavailableError,
   ZERO_USAGE,
   hashInput,
   type AiRunRecord,
@@ -107,6 +109,18 @@ export class ClaudeClient implements LlmClient {
         output: null,
         error: describeAnthropicError(err),
       });
+      // Same classes as the Gemini client, so the job runner treats both providers alike:
+      // a bad key fails at once; a rate limit or an overloaded API is waited out.
+      if (
+        err instanceof Anthropic.AuthenticationError ||
+        err instanceof Anthropic.PermissionDeniedError
+      )
+        throw new AiUnavailableError(describeAnthropicError(err));
+      if (
+        err instanceof Anthropic.RateLimitError ||
+        (err instanceof Anthropic.APIError && err.status === 529)
+      )
+        throw new AiQuotaError(describeAnthropicError(err), anthropicRetryAfterMs(err));
       throw err;
     }
 
@@ -163,6 +177,19 @@ export class ClaudeClient implements LlmClient {
     await this.sink(record);
     return { data: parsed, record, raw };
   }
+}
+
+/** The wait the API asks for (retry-after header, seconds), else 30 s. */
+export function anthropicRetryAfterMs(err: unknown): number {
+  const headers = (
+    err as { headers?: Record<string, string> | { get?: (k: string) => string | null } }
+  ).headers;
+  const raw =
+    headers && typeof (headers as { get?: unknown }).get === "function"
+      ? (headers as { get: (k: string) => string | null }).get("retry-after")
+      : ((headers as Record<string, string> | undefined)?.["retry-after"] ?? null);
+  const secs = raw ? Number(raw) : NaN;
+  return Number.isFinite(secs) && secs > 0 ? Math.ceil(secs * 1000) : 30_000;
 }
 
 export function describeAnthropicError(err: unknown): string {

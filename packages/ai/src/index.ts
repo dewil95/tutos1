@@ -1,4 +1,5 @@
 export * from "./client";
+export * from "./fallback";
 export * from "./models";
 export * from "./schemas/statement";
 export * from "./schemas/positions";
