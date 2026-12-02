@@ -1,5 +1,21 @@
-import { createLlmClient, type AiRunRecord, type LlmClient } from "@mca/ai";
+import { createLlmClient, setModelOverrides, type AiRunRecord, type LlmClient } from "@mca/ai";
 import type { PrismaClient } from "@mca/db";
+
+/** The model ids saved in Settings (Tenant.settings.ai.models), if any. */
+export function aiModelSettings(settings: unknown): { primary?: string; fast?: string } {
+  const m = (settings as { ai?: { models?: { primary?: string; fast?: string } } } | null)?.ai
+    ?.models;
+  return { primary: m?.primary || undefined, fast: m?.fast || undefined };
+}
+
+/**
+ * Applies the models chosen in Settings to this process. Called before jobs run, so a choice
+ * made on the site holds after a restart too (there is one tenant per install).
+ */
+export async function syncModelOverrides(prisma: PrismaClient): Promise<void> {
+  const tenant = await prisma.tenant.findFirst({ select: { settings: true } });
+  setModelOverrides(aiModelSettings(tenant?.settings));
+}
 
 /** Persists every model call (Gemini by default) to the AiRun table for cost and eval reporting. */
 export function aiRunSink(prisma: PrismaClient) {

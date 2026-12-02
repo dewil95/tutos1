@@ -13,6 +13,7 @@ import { HistorySection } from "./HistorySection";
 import { TeamSection } from "./TeamSection";
 import { UnmatchedMailSection } from "./UnmatchedMailSection";
 import { QueueSection } from "./QueueSection";
+import { AiModelsSection } from "./AiModelsSection";
 import { TelegramSection } from "./TelegramSection";
 import { serverStatus } from "@/server/serverUsage";
 import { revokeApiKey } from "./apiKeyActions";
@@ -292,6 +293,12 @@ export default async function SettingsPage({
           </form>
         ) : null}
       </section>
+
+      <AiModelsSection
+        tenantId={user.tenantId}
+        canEdit={isAdmin}
+        flash={{ ok: flash.ai, error: flash.aiError }}
+      />
 
       <QueueSection tenantId={user.tenantId} />
 

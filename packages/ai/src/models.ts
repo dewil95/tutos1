@@ -22,10 +22,16 @@ export function currentProvider(): Provider {
   return process.env.MCA_AI_PROVIDER === "anthropic" ? "anthropic" : "gemini";
 }
 
+/** Set from the app's Settings at run time; wins over the env vars and the defaults. */
+let overrides: Partial<Record<ModelTier, string>> = {};
+
+export function setModelOverrides(o: Partial<Record<ModelTier, string | undefined>>): void {
+  overrides = { ...(o.primary ? { primary: o.primary } : {}), ...(o.fast ? { fast: o.fast } : {}) };
+}
+
 export function modelFor(provider: Provider, tier: ModelTier): string {
-  const override =
-    tier === "primary" ? process.env.MCA_AI_MODEL_PRIMARY : process.env.MCA_AI_MODEL_FAST;
-  return override || DEFAULT_MODELS[provider][tier];
+  const env = tier === "primary" ? process.env.MCA_AI_MODEL_PRIMARY : process.env.MCA_AI_MODEL_FAST;
+  return overrides[tier] || env || DEFAULT_MODELS[provider][tier];
 }
 
 /** Resolved for the active provider at call time (env can change between tests). */

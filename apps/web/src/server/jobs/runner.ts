@@ -8,6 +8,7 @@ import {
   type PrismaClient,
 } from "@mca/db";
 import { AiQuotaError, AiUnavailableError } from "@mca/ai";
+import { syncModelOverrides } from "../ai";
 import { humanizeJobError, isGoogleAccessRevoked, PermanentJobError, quotaRetryAt } from "./errors";
 import { handleApplicationRead } from "./applicationRead";
 import { handleHistoryImport } from "./historyImport";
@@ -74,6 +75,7 @@ export async function runDueJobs(
   const started = Date.now();
   const result: RunResult = { done: [], retried: [], failed: [] };
   const seen = new Set<string>();
+  await syncModelOverrides(prisma).catch(() => undefined);
 
   while (Date.now() - started < opts.budgetMs) {
     const remaining = opts.budgetMs - (Date.now() - started);
