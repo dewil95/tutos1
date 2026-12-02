@@ -113,6 +113,27 @@ export async function removeTelegramChat(form: FormData) {
   redirect(back({ tg: "Chat removed." }));
 }
 
+/**
+ * Posts what the chats subscribe to from the last N days (1–14): the feed's starting point
+ * moves back, and the next cron ticks push those events in order, 50 per tick.
+ */
+export async function catchUpTelegram(form: FormData) {
+  const user = await requireAdmin();
+  const prisma = getPrisma();
+  const days = Math.min(14, Math.max(1, Math.round(Number(form.get("days")) || 3)));
+  const tenant = await prisma.tenant.findUniqueOrThrow({ where: { id: user.tenantId } });
+  const cfg = telegramConfig(tenant.settings);
+  if (!cfg.token || cfg.chats.length === 0) redirect(back({ tgError: "Add a chat first." }));
+  await saveTelegramConfig(prisma, user.tenantId, {
+    cursorAt: new Date(Date.now() - days * 86_400_000).toISOString(),
+  });
+  redirect(
+    back({
+      tg: `Catching up: the last ${days} day${days === 1 ? "" : "s"} post within a few minutes (about 50 events every 2 minutes).`,
+    }),
+  );
+}
+
 /** A hello to one chat, to see it land. */
 export async function testTelegramChat(form: FormData) {
   const user = await requireAdmin();
