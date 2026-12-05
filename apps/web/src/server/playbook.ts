@@ -71,9 +71,16 @@ const OFFER_INTENTS = new Set(["APPROVED", "OFFER_REVISED"]);
 const reasonKey = (r: string) =>
   r
     .toLowerCase()
+    .replace(/_/g, " ")
     .replace(/[.!\s]+$/g, "")
     .replace(/\s+/g, " ")
     .trim();
+
+/** Not a reason: "no reason given", or the lead-in of a templated decline ("...reason/s:"). */
+export const isNoReason = (key: string) =>
+  !key ||
+  /^(no|none|n\/a|other|unknown)( reason)?( given| provided| stated)?$/.test(key) ||
+  /:$/.test(key);
 
 function top<T extends string>(items: T[], n: number): { value: T; count: number }[] {
   const counts = new Map<T, number>();
@@ -103,8 +110,15 @@ export function lenderPlaybook(
       // One decline can carry several reasons ("low revenue; too many positions").
       for (const part of (r.declineReason ?? "").split(/;\s*/)) {
         const k = reasonKey(part);
-        if (!k || k === "no reason given") continue;
-        if (!firstCasing.has(k)) firstCasing.set(k, part.trim().replace(/[.!\s]+$/g, ""));
+        if (isNoReason(k)) continue;
+        if (!firstCasing.has(k))
+          firstCasing.set(
+            k,
+            part
+              .trim()
+              .replace(/_/g, " ")
+              .replace(/[.!\s]+$/g, ""),
+          );
         reasons.push(k);
       }
     }
