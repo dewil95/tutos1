@@ -52,7 +52,8 @@ install_scan_reader() {
     as_app python3 -m venv "$OCR_DIR" || return 1
   fi
   as_app "$OCR_DIR/bin/pip" install --quiet --disable-pip-version-check liteparse==2.22.0 || return 1
-  as_app "$OCR_DIR/bin/lit" models list 2>/dev/null | grep -q ocria-nano ||
+  # "ocria-nano@": the installed line carries a version; the "none installed" hint does not.
+  as_app "$OCR_DIR/bin/lit" models list 2>/dev/null | grep -q "ocria-nano@" ||
     as_app "$OCR_DIR/bin/lit" models pull ocria-nano@1.0.1 >/dev/null || return 1
 }
 if install_scan_reader; then
