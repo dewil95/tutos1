@@ -48,11 +48,13 @@ const names = (xs: string[]) =>
 export function nextStep(d: NextStepInput): NextStep | null {
   const step = baseStep(d);
   if (!step || !d.quietDays || step.tone === "bad") return step;
+  // The usual line stays; the silence and who to chase go under it.
   return {
     ...step,
     tone: "warn",
-    title: `${step.title} Quiet for ${d.quietDays} days.`,
-    detail: [quietAdvice(d.stage), step.detail].filter(Boolean).join(" "),
+    detail: [step.detail, `Quiet for ${d.quietDays} days: ${quietAdvice(d.stage)}`]
+      .filter(Boolean)
+      .join(" "),
   };
 }
 
