@@ -4,6 +4,7 @@ import { enqueueJob, type ClaimedJob, type Prisma, type PrismaClient } from "@mc
 import { llmClient } from "../ai";
 import { queueDocumentWork } from "../documents";
 import { tenantMailbox } from "../google";
+import { ocrScan } from "../ocr";
 import { PermanentJobError } from "./errors";
 
 export interface StatementExtractPayload {
@@ -25,7 +26,9 @@ export async function handleStatementExtract(prisma: PrismaClient, job: ClaimedJ
   const mailbox = await tenantMailbox(prisma, doc.tenantId);
   const data = await mailbox.drive.download(doc.driveFileId);
   const client = llmClient(prisma);
-  const file = { data, fileName: doc.fileName };
+  // A scan or photo is first read to text on this server; the AI gets both.
+  const scan = await ocrScan(data, doc.fileName);
+  const file = { data, fileName: doc.fileName, ...(scan ? { ocrText: scan.text } : {}) };
   const isPdf = doc.mimeType === "application/pdf";
 
   // The PDF's own history first: a bank-produced file never edited needs no second look.
@@ -70,6 +73,7 @@ export async function handleStatementExtract(prisma: PrismaClient, job: ClaimedJ
         metadata,
         qa: qa?.data ?? null,
         ...(cleanPdf ? { qaSkipped: "clean PDF history" } : {}),
+        ...(scan ? { scanReader: { pages: scan.pages, ms: scan.ms } } : {}),
       } as unknown as Prisma.InputJsonObject,
       extractedAt: new Date(),
       ...(verdict.kind === "statement"

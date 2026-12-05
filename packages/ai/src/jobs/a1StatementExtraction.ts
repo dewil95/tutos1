@@ -3,7 +3,7 @@ import type { Effort } from "../models";
 
 import { StatementExtractionSchema, type StatementExtraction } from "../schemas/statement";
 
-export const A1_PROMPT_VERSION = "a1.v1";
+export const A1_PROMPT_VERSION = "a1.v2";
 
 export const A1_SYSTEM = `You are a senior merchant-cash-advance processor extracting data from business bank statements for pre-underwriting. You will receive one or more PDF documents. Produce the JSON described by the schema, nothing else.
 
@@ -18,10 +18,12 @@ Rules:
 - recurringDebits: list every debit that repeats 3 or more times with a fixed amount or fixed cadence. Set looksLikeFinancing=true for lender-like payees (names containing CAPITAL, FUNDING, ADVANCE, FINANCIAL, LENDING, MCA, or known funders) and for any daily or weekly equal-amount ACH debit. Payroll, rent, utilities, merchant-processor fees and loan payments to banks are not MCA financing.
 - isComplete=false when pages are missing (page X of Y gaps), the period is partial, or totals do not reconcile (beginning + deposits - withdrawals should equal ending within $1).
 - Every number must be supported; include up to 10 evidence snippets per month pointing to the page.
-- Never invent a month that is not in the documents. Never round.`;
+- Never invent a month that is not in the documents. Never round.
+- A scanned document may come with a machine OCR text. The document itself is the authority. Use the OCR text only to confirm digits that are hard to read; it can attach an amount to the wrong date or description and can mix columns.`;
 
 export interface A1Input {
-  files: { data: Buffer; fileName: string }[];
+  /** ocrText: what the scan reader made of a scanned file, when there is one. */
+  files: { data: Buffer; fileName: string; ocrText?: string }[];
   /** Default "high". The per-file bank scrub uses "medium" to stay inside serverless time limits. */
   effort?: Effort;
   tenantId?: string;
@@ -35,6 +37,9 @@ export async function runStatementExtraction(
   if (input.files.length === 0) throw new Error("at least one file is required");
   const user = [
     ...input.files.map((f, i) => pdfBlock(f.data, `Document ${i}: ${f.fileName}`)),
+    ...input.files.flatMap((f, i) =>
+      f.ocrText ? [textBlock(`Machine OCR text of Document ${i} (a scan):\n\n${f.ocrText}`)] : [],
+    ),
     textBlock(
       `There are ${input.files.length} document(s), indexed 0..${input.files.length - 1} in the order given. Extract per the schema.`,
     ),
