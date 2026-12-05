@@ -1,5 +1,6 @@
 "use server";
 
+import { queueSubmissionUpdates } from "@/server/submissionUpdates";
 import { asList, enqueueJob, getPrisma, type DealStage, type DocumentType } from "@mca/db";
 import { after } from "next/server";
 import { revalidatePath } from "next/cache";
@@ -42,6 +43,31 @@ export async function sendToLenders(dealId: string, form: FormData) {
         ? { skipped: plan.skipped.map((s) => `${s.funderName}: ${s.reason}`).join("; ") }
         : {}),
     });
+  } catch (err) {
+    target = back(dealId, { error: err instanceof Error ? err.message : String(err) });
+  }
+  revalidatePath(`/deals/${dealId}`);
+  redirect(target);
+}
+
+/** Updated files to lenders that already have the deal: one reply per lender, on its thread. */
+export async function sendUpdate(dealId: string, form: FormData) {
+  const user = await requireUser();
+  const prisma = getPrisma();
+  let target: string;
+  try {
+    const plan = await queueSubmissionUpdates(prisma, {
+      tenantId: user.tenantId,
+      userId: user.id,
+      dealId,
+      submissionIds: form.getAll("submissionIds").map(String),
+      documentIds: form.getAll("updateDocumentIds").map(String),
+      note: String(form.get("updateNote") ?? "").trim() || null,
+    });
+    after(() =>
+      runDueJobs(prisma, { budgetMs: inlineBudgetMs(), ids: plan.jobIds }).then(() => undefined),
+    );
+    target = back(dealId, { updated: String(plan.jobIds.length) });
   } catch (err) {
     target = back(dealId, { error: err instanceof Error ? err.message : String(err) });
   }

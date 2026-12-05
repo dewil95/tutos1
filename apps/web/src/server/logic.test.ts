@@ -15,6 +15,7 @@ import { advanceStage, forwardStage, statusForIntent } from "./jobs/parseReply";
 import { dealProfile } from "./lenders";
 import { nextStep, type NextStepInput } from "./nextStep";
 import { quietDays } from "./quiet";
+import { buildUpdateEmail, newSince } from "./submissionUpdates";
 import { latestOffer, latestReply, repliesFor } from "./replies";
 import { parsePositions, positionsToText } from "./submissions";
 
@@ -117,6 +118,27 @@ describe("deal profile for the lender ranking", () => {
     };
     expect(dealProfile({ ...base, requestedAmount: 1 }).requestedAmount).toBeNull();
     expect(dealProfile({ ...base, requestedAmount: 25_000 }).requestedAmount).toBe(25_000);
+  });
+});
+
+describe("updated files to lenders that have the deal", () => {
+  it("replies on the submission's subject and names the files", () => {
+    const e = buildUpdateEmail({
+      merchantName: " Sample Tacos LLC ",
+      fileNames: ["Nov statement.pdf", "MTD.pdf"],
+      note: "November and month-to-date attached.",
+    });
+    expect(e.subject).toBe("Re: New Deal Submission - Sample Tacos LLC");
+    expect(e.text).toContain("- Nov statement.pdf\n- MTD.pdf");
+    expect(e.text).toContain("November and month-to-date attached.");
+    expect(e.text).toContain("Confidentiality Notice");
+  });
+
+  it("preselects only the files that arrived after the last send", () => {
+    const at = (d: string) => ({ createdAt: new Date(d) });
+    const docs = [at("2026-11-01"), at("2026-11-20"), at("2026-12-04")];
+    expect(newSince(docs, new Date("2026-11-10"))).toHaveLength(2);
+    expect(newSince(docs, null)).toHaveLength(0);
   });
 });
 

@@ -8,6 +8,7 @@ import {
   type PrismaClient,
 } from "@mca/db";
 import { AiQuotaError, AiUnavailableError } from "@mca/ai";
+import { handleSendUpdate } from "./sendUpdate";
 import { syncModelOverrides } from "../ai";
 import { humanizeJobError, isGoogleAccessRevoked, PermanentJobError, quotaRetryAt } from "./errors";
 import { handleApplicationRead } from "./applicationRead";
@@ -25,6 +26,7 @@ export type JobHandler = (prisma: PrismaClient, job: ClaimedJob) => Promise<void
 
 const HANDLERS: Partial<Record<JobType, JobHandler>> = {
   SEND_SUBMISSION: handleSendSubmission,
+  SEND_UPDATE: handleSendUpdate,
   INBOX_SYNC: handleInboxSync,
   HISTORY_IMPORT: handleHistoryImport,
   PARSE_REPLY: handleParseReply,
