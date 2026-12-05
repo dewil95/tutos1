@@ -99,6 +99,44 @@ describe("ClaudeClient.structured", () => {
     expect(sent).toContain('"additionalProperties":false');
   });
 
+  it("falls back to prompted JSON when Claude calls the schema too complex, then remembers it", async () => {
+    const tooComplex = new Anthropic.BadRequestError(
+      400,
+      {
+        message:
+          "Schemas contains too many parameters with union types (22 parameters with type arrays or anyOf).",
+      },
+      undefined,
+      new Headers(),
+    );
+    const answer = fakeMessage({
+      content: [{ type: "text", text: '```json\n{"answer": 7}\n```', citations: null }],
+    });
+    const create = vi.fn().mockRejectedValueOnce(tooComplex).mockResolvedValue(answer);
+    const anthropic = { beta: { messages: { create } } } as unknown as Anthropic;
+    const client = new ClaudeClient({ anthropic, sink: () => undefined });
+    const call = () =>
+      client.structured({
+        job: "A8_INBOUND_PARSING",
+        promptVersion: "prompted.v1",
+        system: "stable instructions",
+        user: [{ type: "text", text: "question" }],
+        schema,
+      });
+
+    const first = await call();
+    expect(first.data).toEqual({ answer: 7 });
+    expect(create).toHaveBeenCalledTimes(2);
+    const retried = create.mock.calls[1]![0] as Anthropic.Beta.MessageCreateParamsNonStreaming;
+    expect(retried.output_config?.format).toBeUndefined();
+    expect(JSON.stringify(retried.system)).toContain('\\"answer\\"');
+
+    await call();
+    expect(create).toHaveBeenCalledTimes(3); // no second refused attempt for the same job
+    const direct = create.mock.calls[2]![0] as Anthropic.Beta.MessageCreateParamsNonStreaming;
+    expect(direct.output_config?.format).toBeUndefined();
+  });
+
   it("sets a request timeout so long answers (statements) are not refused by the SDK", async () => {
     const { client, create } = clientWith(fakeMessage({}), () => undefined);
     await client.structured({

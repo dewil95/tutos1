@@ -26,6 +26,59 @@ const FALLBACK_BETA = "server-side-fallback-2026-07-01";
  */
 const LONG_REQUEST_MS = 10 * 60_000;
 
+/**
+ * Jobs (job:promptVersion) whose schema Claude's structured output refused as too complex (it
+ * allows 16 nullable or union-typed fields; the lender-reply schema has 22). They are answered
+ * as prompted JSON instead: the schema goes in the system prompt, the answer is validated with
+ * zod as always. Remembered per process so the refused call is not repeated.
+ */
+const PROMPTED_JSON = new Set<string>();
+
+/** Claude cannot compile this schema into a grammar; the request itself is fine. */
+export function isSchemaTooComplex(err: unknown): boolean {
+  return (
+    err instanceof Anthropic.BadRequestError &&
+    /too many parameters with union types|schema is too complex|output_config.format.schema/i.test(
+      err.message,
+    )
+  );
+}
+
+/** The JSON object in a model answer: code fences and any prose around it removed. */
+export function extractJson(text: string): string {
+  const t = text.replace(/^s*```(?:json)?s*|s*```s*$/g, "").trim();
+  const start = t.search(/[{[]/);
+  const end = Math.max(t.lastIndexOf("}"), t.lastIndexOf("]"));
+  return start >= 0 && end > start ? t.slice(start, end + 1) : t;
+}
+
+/** The same request without structured output: the schema is asked for in the prompt. */
+export function promptedJsonParams(
+  params: Anthropic.Beta.MessageCreateParamsNonStreaming,
+  jsonSchema: unknown,
+): Anthropic.Beta.MessageCreateParamsNonStreaming {
+  const system = Array.isArray(params.system)
+    ? params.system
+    : [{ type: "text" as const, text: String(params.system ?? "") }];
+  const { format: _format, ...outputConfig } = params.output_config ?? {};
+  return {
+    ...params,
+    system: [
+      ...system,
+      {
+        type: "text",
+        text:
+          "Answer with exactly one JSON object and nothing else: no prose, no code fences. " +
+          "It must match this JSON schema. Every property listed is required; use null where " +
+          "the value is unknown or not applicable.\n" +
+          JSON.stringify(jsonSchema),
+        cache_control: { type: "ephemeral", ttl: "1h" },
+      },
+    ],
+    output_config: outputConfig,
+  };
+}
+
 /** JSON-schema keywords Claude's structured output rejects ("property 'maxItems' is not supported"). */
 const CLAUDE_DROP_KEYS = new Set([
   "$schema",
@@ -85,6 +138,21 @@ export class ClaudeClient implements LlmClient {
     this.enableFallbacks = opts.enableFallbacks ?? false;
   }
 
+  private send(
+    params: Anthropic.Beta.MessageCreateParamsNonStreaming,
+  ): Promise<Anthropic.Beta.BetaMessage> {
+    return this.enableFallbacks
+      ? this.anthropic.beta.messages.create(
+          {
+            ...params,
+            betas: [FALLBACK_BETA],
+            fallbacks: "default",
+          } as Anthropic.Beta.MessageCreateParamsNonStreaming,
+          { timeout: LONG_REQUEST_MS },
+        )
+      : this.anthropic.beta.messages.create(params, { timeout: LONG_REQUEST_MS });
+  }
+
   async structured<T extends z.ZodType>(
     input: StructuredCallInput<T>,
   ): Promise<StructuredCallResult<z.output<T>>> {
@@ -122,18 +190,20 @@ export class ClaudeClient implements LlmClient {
       },
     };
 
+    const schemaKey = `${input.job}:${input.promptVersion}`;
     let raw: Anthropic.Beta.BetaMessage;
     try {
-      raw = this.enableFallbacks
-        ? await this.anthropic.beta.messages.create(
-            {
-              ...params,
-              betas: [FALLBACK_BETA],
-              fallbacks: "default",
-            } as Anthropic.Beta.MessageCreateParamsNonStreaming,
-            { timeout: LONG_REQUEST_MS },
-          )
-        : await this.anthropic.beta.messages.create(params, { timeout: LONG_REQUEST_MS });
+      if (PROMPTED_JSON.has(schemaKey)) {
+        raw = await this.send(promptedJsonParams(params, jsonSchema));
+      } else {
+        try {
+          raw = await this.send(params);
+        } catch (err) {
+          if (!isSchemaTooComplex(err)) throw err;
+          PROMPTED_JSON.add(schemaKey);
+          raw = await this.send(promptedJsonParams(params, jsonSchema));
+        }
+      }
     } catch (err) {
       await this.sink({
         ...base,
@@ -199,7 +269,7 @@ export class ClaudeClient implements LlmClient {
 
     let parsed: z.output<T>;
     try {
-      parsed = input.schema.parse(JSON.parse(text));
+      parsed = input.schema.parse(JSON.parse(extractJson(text)));
     } catch (err) {
       record.error = `invalid_output: ${describeAnthropicError(err)}`;
       await this.sink(record);
