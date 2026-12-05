@@ -13,6 +13,7 @@ import {
 } from "./inbox/route";
 import { advanceStage, forwardStage, statusForIntent } from "./jobs/parseReply";
 import { nextStep, type NextStepInput } from "./nextStep";
+import { isNoReason } from "./playbook";
 import { quietDays } from "./quiet";
 import { dealProfile, insightLine, matchBasis } from "./lenders";
 import { duplicateStatements } from "./dealMerge";
@@ -162,6 +163,15 @@ describe("the same statement twice on a deal", () => {
       { ...st("unread", null, "2026-10-01", "2026-10-31", "2026-12-02"), periodStart: null },
     ]);
     expect([...dupes]).toEqual([["oct-again", "oct.pdf"]]);
+  });
+});
+
+describe("decline reasons worth showing", () => {
+  it("drops placeholders and template lead-ins, keeps real reasons", () => {
+    for (const junk of ["", "no reason given", "none", "other", "the following reason/s:"])
+      expect(isNoReason(junk)).toBe(true);
+    for (const real of ["excessive mca inquiries", "too many positions", "no bank activity"])
+      expect(isNoReason(real)).toBe(false);
   });
 });
 
