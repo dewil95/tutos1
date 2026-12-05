@@ -1803,3 +1803,62 @@ table.deals th a.sort svg.up {
 .send-update form {
   margin-top: 12px;
 }
+
+/* ---------- Deal page tabs ---------- */
+.deal-tabs {
+  display: flex;
+  gap: 2px;
+  flex-wrap: wrap;
+  border-bottom: 1px solid var(--line-strong);
+  margin: 4px 0 16px;
+  position: sticky;
+  top: 0;
+  z-index: 5;
+  background: var(--bg);
+}
+.deal-tabs button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 9px 12px;
+  margin-bottom: -1px;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+  color: var(--muted);
+  font-size: 13px;
+  font-weight: 500;
+  cursor: pointer;
+}
+.deal-tabs button:hover {
+  color: var(--ink);
+}
+.deal-tabs button[aria-selected="true"] {
+  color: var(--ink);
+  border-bottom-color: var(--accent);
+}
+.deal-tabs button:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+.deal-tabs .count {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  color: var(--faint);
+}
+.deal-tabs .dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--warn);
+}
+.deal-panels[data-active="overview"] > [data-tab]:not([data-tab="overview"]),
+.deal-panels[data-active="application"] > [data-tab]:not([data-tab="application"]),
+.deal-panels[data-active="lenders"] > [data-tab]:not([data-tab="lenders"]),
+.deal-panels[data-active="files"] > [data-tab]:not([data-tab="files"]),
+.deal-panels[data-active="scrub"] > [data-tab]:not([data-tab="scrub"]),
+.deal-panels[data-active="timeline"] > [data-tab]:not([data-tab="timeline"]) {
+  display: none;
+}
