@@ -50,6 +50,7 @@ const STAGE_ORDER: DealStage[] = [
   "STIPS",
   "CONTRACT_OUT",
   "FUNDED",
+  "RENEWAL_ELIGIBLE",
 ];
 
 /**
@@ -163,7 +164,13 @@ export async function handleParseReply(prisma: PrismaClient, job: ClaimedJob): P
   // Dates follow the email, so imported history keeps its real timeline (reply speed, clawback).
   const now = activity.occurredAt;
   const status = statusForIntent(data.intent, sub.status);
-  const stage = advanceStage(sub.deal.stage, data.intent);
+  const renewalNotice =
+    /\b(eligible for renewal|renewal eligible|up for renewal|ready (for|to) renew)\b/i.test(
+      `${activity.subject ?? ""} ${data.summary}`,
+    );
+  const stage = renewalNotice
+    ? forwardStage(sub.deal.stage, "RENEWAL_ELIGIBLE")
+    : advanceStage(sub.deal.stage, data.intent);
   const log = [
     ...((sub.rawStatusLog as Prisma.JsonArray | null) ?? []),
     { at: now.toISOString(), intent: data.intent, summary: data.summary, activityId },

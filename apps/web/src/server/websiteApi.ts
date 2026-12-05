@@ -1,4 +1,5 @@
 import type { ApplicationReading } from "@mca/ai";
+import { merchantByEin } from "./merchants";
 import { merchantIdsByName, type DocumentType, type PrismaClient } from "@mca/db";
 import { z } from "zod";
 import { applyApplication } from "./applicationData";
@@ -235,6 +236,9 @@ export async function findMerchantMatch(
   ein: string | undefined,
   excludeId?: string,
 ) {
+  const byEin = await merchantByEin(prisma, tenantId, ein, excludeId);
+  if (byEin) return byEin;
+  if (!legalName) return null;
   const einLast4 = ein?.replace(/\D/g, "").slice(-4) ?? null;
   const ids = (await merchantIdsByName(prisma, tenantId, legalName)).filter(
     (id) => id !== excludeId,

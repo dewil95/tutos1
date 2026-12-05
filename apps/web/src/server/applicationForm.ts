@@ -1,5 +1,6 @@
 import { encryptSecret, type EntityType, type PrismaClient } from "@mca/db";
 import { requireEnv } from "./env";
+import { einHash } from "./merchants";
 
 /**
  * The application form shared by the deal page (team) and the merchant's own page
@@ -84,6 +85,7 @@ export async function writeApplicationForm(
   prisma: PrismaClient,
   deal: {
     id: string;
+    tenantId: string;
     merchantId: string;
     merchant: { owners: { id: string }[] };
   },
@@ -110,6 +112,7 @@ export async function writeApplicationForm(
         ? {
             einEncrypted: encryptSecret(`${ein.slice(0, 2)}-${ein.slice(2)}`, key),
             einLast4: ein.slice(-4),
+            einHash: einHash(deal.tenantId, ein),
           }
         : {}),
       startDate: startDate ? new Date(startDate) : null,

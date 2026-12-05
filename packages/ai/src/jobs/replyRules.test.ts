@@ -60,6 +60,16 @@ describe("lender replies read by rules, not the model", () => {
     ).toMatchObject({ intent: "DECLINED", declineCategory: "LOW_REVENUE" });
   });
 
+  it("reads a renewal notice", () => {
+    const r = reply(
+      "Re: The Merchant ASK FRANKIE LLC is Now Eligible For Renewal!",
+      "Good news: the merchant is now eligible for renewal. Reply to request terms.",
+      "Mazal Funders",
+    );
+    expect(r?.intent).toBe("OTHER");
+    expect(r?.summary).toContain("eligible for renewal");
+  });
+
   it("recognises marketing blasts and leaves them out of the deal", () => {
     expect(
       reply(

@@ -7,6 +7,7 @@ import { dealApplication, missingInputs } from "@/server/ascendApplication";
 import { requireUser } from "@/server/auth";
 import { defaultPackage } from "@/server/documents";
 import { emailDryRun } from "@/server/env";
+import { otherDealsOfBusiness } from "@/server/merchants";
 import { nextStep } from "@/server/nextStep";
 import { latestOffer, latestReply, loggedActivityIds, repliesFor } from "@/server/replies";
 import { portalLinkFrom } from "@/server/telegram";
@@ -259,6 +260,10 @@ export default async function DealPage({
       (j) => (j.payload as { submissionId?: string } | null)?.submissionId === submissionId,
     );
 
+  // Other deals of the same business (same record, or another record with the same EIN).
+  const otherDeals = await otherDealsOfBusiness(prisma, deal);
+  const openOthers = otherDeals.filter((d) => !["DEAD", "DECLINED"].includes(d.stage));
+
   // The one line at the top: what is going on and the single thing to do about it.
   const next = nextStep({
     stage: deal.stage,
@@ -361,6 +366,37 @@ export default async function DealPage({
           Gmail/Drive not connected yet — an admin can connect the team mailbox in{" "}
           <a href="/settings">Settings</a>.
         </p>
+      ) : null}
+
+      {otherDeals.length ? (
+        <section className="panel other-deals">
+          <h2>
+            This business has {otherDeals.length} other deal{otherDeals.length === 1 ? "" : "s"}
+            {openOthers.length ? ` (${openOthers.length} open)` : ""}
+          </h2>
+          <ul className="small">
+            {otherDeals.map((d) => (
+              <li key={d.id} className="row">
+                <a href={`/deals/${d.id}`}>{d.merchant.dba ?? d.merchant.legalName}</a>
+                <span className="muted">
+                  · {d.stage.replace(/_/g, " ").toLowerCase()} · started{" "}
+                  {d.createdAt.toLocaleDateString("en-US")}
+                  {d.requestedAmount ? ` · ${money(Number(d.requestedAmount))}` : ""}
+                </span>
+                {!["DEAD", "DECLINED", "FUNDED"].includes(d.stage) ? (
+                  <form action={closeDeal.bind(null, d.id)} className="inline">
+                    <input type="hidden" name="reason" value="duplicate" />
+                    <input type="hidden" name="note" value={`Duplicate of deal ${id}`} />
+                    <button type="submit">Close that one as a duplicate</button>
+                  </form>
+                ) : null}
+              </li>
+            ))}
+          </ul>
+          <p className="small muted">
+            Same business by EIN or by record. Lenders are never sent the same merchant twice.
+          </p>
+        </section>
       ) : null}
 
       <MerchantPanel deal={deal} merchant={deal.merchant} owners={deal.merchant.owners} />
