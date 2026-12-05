@@ -503,7 +503,7 @@ textarea.mono {
 
 /* The pipeline board is the one screen that earns the whole width: wide monitors see every
    stage instead of a 1240px slice with the rest hidden behind a scrollbar at the page bottom. */
-.content:has(> .board, > * > .board) {
+.content:has(> .board, > * > .board, > .tablewrap > table.deals) {
   max-width: none;
 }
 /* ---------- Board ---------- */
@@ -1594,4 +1594,194 @@ ul.unmatched form {
 .facts .rep-select select:focus {
   border-color: var(--line-strong);
   background: var(--paper, #fff);
+}
+
+/* ---------- Deals list ---------- */
+/* List | Board: a segmented control; the current view is the pressed segment. */
+.view-toggle {
+  display: inline-flex;
+  border: 1px solid var(--line-strong);
+  border-radius: 7px;
+  overflow: hidden;
+  background: var(--surface);
+}
+.view-toggle a {
+  padding: 6px 11px;
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--muted);
+  text-decoration: none;
+}
+.view-toggle a + a {
+  border-left: 1px solid var(--line-strong);
+}
+.view-toggle a:hover {
+  color: var(--ink);
+}
+.view-toggle a[aria-current="page"] {
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+/* Stage tabs: the six columns as a row, each with its count; the current one is underlined. */
+.stage-tabs {
+  display: flex;
+  gap: 2px;
+  flex-wrap: wrap;
+  border-bottom: 1px solid var(--line-strong);
+  margin-bottom: 12px;
+}
+.stage-tabs a {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 10px;
+  margin-bottom: -1px;
+  border-bottom: 2px solid transparent;
+  color: var(--muted);
+  font-size: 13px;
+  font-weight: 500;
+  text-decoration: none;
+}
+.stage-tabs a:hover {
+  color: var(--ink);
+}
+.stage-tabs a[aria-current="page"] {
+  color: var(--ink);
+  border-bottom-color: var(--accent);
+}
+.stage-tabs a[aria-current="page"] .count {
+  color: var(--accent);
+  border-color: var(--accent-soft);
+  background: var(--accent-soft);
+}
+.filters {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+.filters input[type="search"] {
+  width: 240px;
+  max-width: 100%;
+}
+.filters label.check {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+  color: var(--muted);
+}
+.filters button.link {
+  border: 0;
+  background: transparent;
+  color: var(--muted);
+  padding: 7px 4px;
+}
+table.deals {
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow);
+}
+table.deals th,
+table.deals td {
+  padding: 9px 12px;
+}
+table.deals tbody tr {
+  transition: background-color 0.12s;
+}
+table.deals tbody tr:hover {
+  background: var(--surface-2);
+}
+table.deals td.name {
+  min-width: 200px;
+}
+table.deals td.name a {
+  display: block;
+  font-weight: 600;
+  color: var(--ink);
+  text-decoration: none;
+}
+table.deals td.name a:hover {
+  color: var(--accent);
+}
+table.deals td.name .small {
+  display: block;
+  margin-top: 1px;
+}
+table.deals td.num,
+table.deals th.num {
+  font-family: var(--font-mono);
+  font-size: 12.5px;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+  white-space: nowrap;
+}
+table.deals th.num a {
+  justify-content: flex-end;
+}
+table.deals td.lenders {
+  white-space: nowrap;
+}
+table.deals td.lenders .num {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+}
+table.deals td.lenders .good {
+  color: var(--good);
+}
+table.deals .flags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  max-width: 260px;
+}
+table.deals th a.sort {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: inherit;
+  text-decoration: none;
+  letter-spacing: inherit;
+}
+table.deals th a.sort svg {
+  width: 10px;
+  height: 10px;
+  opacity: 0;
+  transition:
+    opacity 0.12s,
+    transform 0.12s;
+}
+table.deals th a.sort:hover svg {
+  opacity: 0.5;
+}
+table.deals th a.sort.on {
+  color: var(--ink);
+}
+table.deals th a.sort.on svg {
+  opacity: 1;
+}
+table.deals th a.sort svg.up {
+  transform: rotate(180deg);
+}
+.pill.stage {
+  background: var(--surface-2);
+  border-color: transparent;
+  color: var(--muted);
+  white-space: nowrap;
+}
+.pill.stage.ready,
+.pill.stage.submitted,
+.pill.stage.contract {
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+.pill.stage.offers,
+.pill.stage.funded {
+  background: var(--good-soft);
+  color: var(--good);
+}
+.list-foot {
+  margin: 10px 2px;
 }
