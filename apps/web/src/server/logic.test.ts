@@ -191,10 +191,10 @@ describe("next step on the deal page", () => {
       submissions: [sub("Mazal", "SENT"), sub("Essential", "DECLINED")],
     });
     expect(quiet?.tone).toBe("warn");
-    expect(quiet?.title).toContain("Quiet for 9 days");
-    expect(quiet?.detail).toContain("Follow up with the lenders");
+    expect(quiet?.title).toContain("Sent to 1 lender");
+    expect(quiet?.detail).toContain("Quiet for 9 days: Follow up with the lenders");
     const moving = nextStep({ ...base, stage: "SUBMITTED", submissions: [sub("Mazal", "SENT")] });
-    expect(moving?.title).not.toContain("Quiet");
+    expect(moving?.detail ?? "").not.toContain("Quiet");
   });
 
   const sub = (

@@ -267,11 +267,16 @@ export default async function DealPage({
   const openOthers = otherDeals.filter((d) => !["DEAD", "DECLINED"].includes(d.stage));
 
   // Teammates who can own a deal, for the rep picker in the header.
-  const reps = await prisma.user.findMany({
+  const team = await prisma.user.findMany({
     where: { tenantId: user.tenantId, isActive: true },
-    select: { id: true, name: true },
+    select: { id: true, name: true, email: true },
     orderBy: { name: "asc" },
   });
+  // Two teammates with the same name are told apart by their email.
+  const reps = team.map((u) => ({
+    id: u.id,
+    name: team.some((o) => o.id !== u.id && o.name === u.name) ? `${u.name} (${u.email})` : u.name,
+  }));
 
   // The one line at the top: what is going on and the single thing to do about it.
   const next = nextStep({
