@@ -24,6 +24,7 @@ const deal = (over: Partial<ListDeal> & { id: string }): ListDeal => ({
   stageChangedAt: ago(10),
   createdAt: ago(20),
   lastActivityAt: null,
+  lastSentAt: null,
   lostReason: null,
   signed: true,
   sent: true,
@@ -85,9 +86,10 @@ describe("deal list", () => {
 
   it("sorts by what moved last, by name, by amount and by days in stage", () => {
     const deals = [
-      deal({ id: "B", updatedAt: ago(5), requestedAmount: 10_000, stageChangedAt: ago(30) }),
-      deal({ id: "A", updatedAt: ago(9), lastActivityAt: ago(1), requestedAmount: null }),
-      deal({ id: "C", updatedAt: ago(2), requestedAmount: 90_000, stageChangedAt: ago(3) }),
+      // B's record was touched today by the CRM itself; that is not movement.
+      deal({ id: "B", updatedAt: ago(0), requestedAmount: 10_000, stageChangedAt: ago(30) }),
+      deal({ id: "A", lastActivityAt: ago(1), requestedAmount: null }),
+      deal({ id: "C", lastSentAt: ago(2), requestedAmount: 90_000, stageChangedAt: ago(3) }),
     ];
     const ids = (xs: ListDeal[]) => xs.map((d) => d.id);
     expect(ids(sortDeals(deals, "activity", "desc"))).toEqual(["A", "C", "B"]);

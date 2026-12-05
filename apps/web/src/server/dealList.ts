@@ -40,6 +40,8 @@ export interface ListDeal {
   createdAt: Date;
   /** Newest email, note or call on the deal. */
   lastActivityAt: Date | null;
+  /** Newest submission sent to a lender. */
+  lastSentAt: Date | null;
   lostReason: string | null;
   /** A really signed Ascend application is on the deal. */
   signed: boolean;
@@ -81,10 +83,18 @@ export function columnOf(d: Pick<ListDeal, "stage" | "signed" | "sent">): string
   return col.key;
 }
 
-/** The last time anything happened on the deal, for "last activity" and the default order. */
-export function lastTouch(d: Pick<ListDeal, "updatedAt" | "stageChangedAt" | "lastActivityAt">) {
+/**
+ * The last time something a person would call movement happened: a stage change, an email, note
+ * or call, or a submission. The same basis as "quiet" (the record's updatedAt also moves when
+ * the CRM re-reads a reply or backfills a field, which is not movement).
+ */
+export function lastTouch(d: Pick<ListDeal, "stageChangedAt" | "lastActivityAt" | "lastSentAt">) {
   return new Date(
-    Math.max(d.updatedAt.getTime(), d.stageChangedAt.getTime(), d.lastActivityAt?.getTime() ?? 0),
+    Math.max(
+      d.stageChangedAt.getTime(),
+      d.lastActivityAt?.getTime() ?? 0,
+      d.lastSentAt?.getTime() ?? 0,
+    ),
   );
 }
 
