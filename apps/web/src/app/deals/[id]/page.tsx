@@ -13,6 +13,7 @@ import { portalLinkFrom } from "@/server/telegram";
 import { positionsToText } from "@/server/submissions";
 import { pendingUploadSignature, reviewSnapshot } from "@/server/webApplication";
 import { dealProfile, lenderHistory, lenderRows } from "@/server/lenders";
+import { SubmitButton } from "@/app/SubmitButton";
 import { LenderItem } from "./LenderItem";
 import { SelectTopLenders } from "./SelectTopLenders";
 import { MerchantPanel } from "./MerchantPanel";
@@ -683,9 +684,7 @@ export default async function DealPage({
           </div>
         </div>
         <div className="ship-actions">
-          <button type="submit" className="primary">
-            Send to selected lenders
-          </button>{" "}
+          <SubmitButton busy="Sending…">Send to selected lenders</SubmitButton>{" "}
           <span className="small muted">
             Subject: &quot;New Deal Submission - {merchantName}&quot;. Packages over 18 MB go as
             Drive links shared only with that lender.

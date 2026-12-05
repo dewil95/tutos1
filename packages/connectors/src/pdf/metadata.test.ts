@@ -25,6 +25,16 @@ describe("inspectPdf", () => {
     expect(r.pageCount).toBe(1);
   });
 
+  it("reads a PDF that has no Info dictionary at all (some bank exports)", async () => {
+    const doc = await PDFDocument.create({ updateMetadata: false });
+    doc.addPage();
+    delete (doc.context.trailerInfo as { Info?: unknown }).Info;
+    const r = await inspectPdf(Buffer.from(await doc.save({ updateFieldAppearances: false })));
+    expect(r.producer).toBeNull();
+    expect(r.flags).toEqual([]);
+    expect(r.pageCount).toBe(1);
+  });
+
   it("flags editor software and late modification", async () => {
     const r = await inspectPdf(
       await pdf({

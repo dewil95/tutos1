@@ -224,6 +224,20 @@ describe("merchant names lenders shorten", () => {
         full,
       ),
     ).toBeGreaterThan(0);
+    // "DBA" is noise like "LLC"; two distinctive words of a long name are enough.
+    expect(
+      mentionScore(
+        "Application submission for Marias Mexican Food with ID 1381331",
+        "DBA MARIAS MEXICAN FOOD",
+      ),
+    ).toBeGreaterThan(0);
+    expect(
+      mentionScore(
+        "Application ineligible: MONCADA CLEANING - Lendini",
+        "MONCADA CLEANING SERVICES LLC",
+      ),
+    ).toBeGreaterThan(0);
+    expect(mentionScore("Re: ABC Trucking", "ABC Trucking Services LLC")).toBe(0); // "abc" is too short
     // Short names still need the whole name: "ABC Trucking" is not "ABC Transport".
     expect(mentionScore("Re: ABC Transport LLC", "ABC Trucking LLC")).toBe(0);
     expect(mentionScore("Re: ABC Trucking", "ABC Trucking LLC")).toBeGreaterThan(0);
