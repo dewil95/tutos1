@@ -9,6 +9,7 @@ import { defaultPackage } from "@/server/documents";
 import { emailDryRun } from "@/server/env";
 import { otherDealsOfBusiness } from "@/server/merchants";
 import { quietDays } from "@/server/quiet";
+import { newSince, UPDATABLE, UPDATE_BY_DEFAULT } from "@/server/submissionUpdates";
 import { nextStep } from "@/server/nextStep";
 import { latestOffer, latestReply, loggedActivityIds, repliesFor } from "@/server/replies";
 import { portalLinkFrom } from "@/server/telegram";
@@ -34,6 +35,7 @@ import {
   reopenDeal,
   retryReply,
   retrySubmission,
+  sendUpdate,
   sendToLenders,
   uploadFiles,
 } from "./actions";
@@ -266,6 +268,20 @@ export default async function DealPage({
   const otherDeals = await otherDealsOfBusiness(prisma, deal);
   const openOthers = otherDeals.filter((d) => !["DEAD", "DECLINED"].includes(d.stage));
 
+  // Lenders that already have this deal, and the files that arrived since it last went out.
+  const updatable = thisDealSubs.filter((s) => UPDATABLE.includes(s.status));
+  const lastSentAt = updatable.reduce<Date | null>(
+    (m, s) => (s.sentAt && (!m || s.sentAt > m) ? s.sentAt : m),
+    null,
+  );
+  const lastUpdateAt = activities.find(
+    (a) => a.direction === "OUTBOUND" && a.subject?.includes("Re: New Deal Submission"),
+  )?.occurredAt;
+  const newFiles = newSince(
+    documents,
+    lastUpdateAt && lastSentAt && lastUpdateAt > lastSentAt ? lastUpdateAt : lastSentAt,
+  );
+
   // Teammates who can own a deal, for the rep picker in the header.
   const team = await prisma.user.findMany({
     where: { tenantId: user.tenantId, isActive: true },
@@ -351,6 +367,12 @@ export default async function DealPage({
         </p>
       ) : null}
       {flash.skipped ? <p className="notice warn">Skipped: {flash.skipped}</p> : null}
+      {flash.updated ? (
+        <p className="notice ok">
+          Updated files queued for {flash.updated} lender(s) — a reply on each lender&apos;s own
+          thread.
+        </p>
+      ) : null}
       {flash.uploaded ? (
         <p className="notice ok">{flash.uploaded} file(s) saved to Google Drive.</p>
       ) : null}
@@ -641,6 +663,75 @@ export default async function DealPage({
               </tbody>
             </table>
           </div>
+        ) : null}
+        {updatable.length ? (
+          <details className="send-update" open={newFiles.length > 0}>
+            <summary>
+              Send updated files to these lenders
+              {newFiles.length ? (
+                <span className="tag attention">
+                  {newFiles.length} new file{newFiles.length === 1 ? "" : "s"} since the last send
+                </span>
+              ) : null}
+            </summary>
+            <form action={sendUpdate.bind(null, id)} className="cols">
+              <div>
+                <h3>Lenders</h3>
+                <ul className="files">
+                  {updatable.map((s) => (
+                    <li key={s.id}>
+                      <label>
+                        <input
+                          type="checkbox"
+                          name="submissionIds"
+                          value={s.id}
+                          defaultChecked={UPDATE_BY_DEFAULT.includes(s.status)}
+                        />{" "}
+                        {s.funder.name}
+                      </label>{" "}
+                      <span className={`pill ${s.status.toLowerCase()}`}>
+                        {s.status.replace(/_/g, " ").toLowerCase()}
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+                <p className="small muted">
+                  Each lender gets its own reply on the thread the deal went out on, to the same To
+                  and CC. Lenders that declined are unticked; tick one to ask it to look again.
+                </p>
+              </div>
+              <div>
+                <h3>Files</h3>
+                <ul className="files">
+                  {documents.map((d) => (
+                    <li key={d.id}>
+                      <label>
+                        <input
+                          type="checkbox"
+                          name="updateDocumentIds"
+                          value={d.id}
+                          defaultChecked={newFiles.some((n) => n.id === d.id)}
+                        />{" "}
+                        {d.fileName}
+                      </label>{" "}
+                      <span className="small muted">
+                        {label(d.type)} · added {d.createdAt.toLocaleDateString("en-US")}
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+                <label className="field">
+                  <span>Note to the lenders (optional)</span>
+                  <textarea
+                    name="updateNote"
+                    rows={2}
+                    placeholder="e.g. November statement and month-to-date attached."
+                  />
+                </label>
+                <SubmitButton busy="Sending…">Send the update</SubmitButton>
+              </div>
+            </form>
+          </details>
         ) : null}
       </section>
 

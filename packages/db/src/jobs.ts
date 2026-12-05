@@ -2,6 +2,7 @@ import type { Prisma, PrismaClient } from "./generated/client";
 
 export type JobType =
   | "SEND_SUBMISSION"
+  | "SEND_UPDATE"
   | "INBOX_SYNC"
   | "PARSE_REPLY"
   | "STATEMENT_ANALYSIS"

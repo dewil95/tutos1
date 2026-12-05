@@ -1785,3 +1785,21 @@ table.deals th a.sort svg.up {
 .list-foot {
   margin: 10px 2px;
 }
+
+/* Updated files to lenders that already have the deal. */
+.send-update {
+  margin-top: 14px;
+  padding-top: 12px;
+  border-top: 1px solid var(--line);
+}
+.send-update summary {
+  cursor: pointer;
+  font-weight: 600;
+  font-size: 13px;
+}
+.send-update summary .tag {
+  margin-left: 8px;
+}
+.send-update form {
+  margin-top: 12px;
+}
