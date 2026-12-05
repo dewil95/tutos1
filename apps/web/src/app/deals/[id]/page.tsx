@@ -8,6 +8,7 @@ import { requireUser } from "@/server/auth";
 import { defaultPackage } from "@/server/documents";
 import { emailDryRun } from "@/server/env";
 import { otherDealsOfBusiness } from "@/server/merchants";
+import { duplicateStatements, JOINABLE_STAGES } from "@/server/dealMerge";
 import { quietDays } from "@/server/quiet";
 import { newSince, UPDATABLE, UPDATE_BY_DEFAULT } from "@/server/submissionUpdates";
 import { nextStep } from "@/server/nextStep";
@@ -30,6 +31,7 @@ import {
   analyseDealStatements,
   assignRep,
   closeDeal,
+  mergeIntoDeal,
   confirmClawback,
   relabelDocument,
   reopenDeal,
@@ -187,8 +189,11 @@ export default async function DealPage({
     : null;
   const signedAtUpload = signedCopy ? null : await pendingUploadSignature(prisma, id);
   // The unsigned "generated" application is never pre-ticked for lenders.
+  // The same statement twice (same account and period): only the first is pre-ticked.
+  const repeats = duplicateStatements(documents);
+  const packable = documents.filter((d) => !repeats.has(d.id));
   const preselected = new Set(
-    defaultPackage(signedCopy ? documents : documents.filter((d) => d.uploadedVia !== "generated")),
+    defaultPackage(signedCopy ? packable : packable.filter((d) => d.uploadedVia !== "generated")),
   );
   const submittedFunderIds = new Set(
     submissions.filter((s) => s.status !== "WITHDRAWN").map((s) => s.funderId),
@@ -376,6 +381,18 @@ export default async function DealPage({
       {flash.uploaded ? (
         <p className="notice ok">{flash.uploaded} file(s) saved to Google Drive.</p>
       ) : null}
+      {flash.repeated ? (
+        <p className="notice warn">Already on this deal, not added again: {flash.repeated}</p>
+      ) : null}
+      {flash.joined ? (
+        <p className="notice ok">
+          This business already had this deal open, so the new application and files were added here
+          instead of starting a second deal.
+          {updatable.length
+            ? " It was already sent to lenders: use “Send updated files to these lenders” below."
+            : ""}
+        </p>
+      ) : null}
       {flash.analysing ? (
         <p className="notice ok">Bank scrub started. Refresh in a minute.</p>
       ) : null}
@@ -436,6 +453,17 @@ export default async function DealPage({
                     <input type="hidden" name="reason" value="duplicate" />
                     <input type="hidden" name="note" value={`Duplicate of deal ${id}`} />
                     <button type="submit">Close that one as a duplicate</button>
+                  </form>
+                ) : null}
+                {JOINABLE_STAGES.includes(d.stage) && thisDealSubs.length === 0 ? (
+                  <form action={mergeIntoDeal.bind(null, id)} className="inline">
+                    <input type="hidden" name="targetId" value={d.id} />
+                    <button
+                      type="submit"
+                      title="Moves this deal's files and emails to that deal and closes this one"
+                    >
+                      Move this deal&apos;s files there
+                    </button>
                   </form>
                 ) : null}
               </li>
@@ -769,6 +797,11 @@ export default async function DealPage({
                   <span className="small muted">
                     {label(d.type)} · {kb(d.sizeBytes)} · via {d.uploadedVia.replace("_", " ")}
                   </span>{" "}
+                  {repeats.has(d.id) ? (
+                    <span className="tag attention" title="Same account and period">
+                      Same statement as {repeats.get(d.id)}
+                    </span>
+                  ) : null}{" "}
                   {d.driveWebViewLink ? (
                     <a className="small" href={d.driveWebViewLink} target="_blank" rel="noreferrer">
                       open

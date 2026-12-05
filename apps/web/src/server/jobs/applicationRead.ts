@@ -5,6 +5,7 @@ import { applyApplication } from "../applicationData";
 import { readApplicationText } from "../applicationText";
 import { fileAscendApplication } from "../applicationFile";
 import { READING_PLACEHOLDER } from "../ascendApplication";
+import { mergeDealInto, openDealOfBusiness } from "../dealMerge";
 import { findMerchantMatch } from "../websiteApi";
 import { tenantMailbox } from "../google";
 import { autoApplyUploadSignature } from "../webApplication";
@@ -74,6 +75,8 @@ export async function handleApplicationRead(prisma: PrismaClient, job: ClaimedJo
   }
 
   let merchantId = doc.deal.merchantId;
+  let dealId = doc.deal.id;
+  let joined = false;
   let mode: "fill" | "overwrite" = "fill";
   // The details were typed by hand while the AI was reading (or retrying): keep that work and
   // only fill what is still empty.
@@ -106,14 +109,22 @@ export async function handleApplicationRead(prisma: PrismaClient, job: ClaimedJo
       if (!(await prisma.deal.count({ where: { merchantId: placeholder } }))) {
         await prisma.merchant.delete({ where: { id: placeholder } }).catch(() => undefined);
       }
+      // They already have a deal being worked: the new application and files go onto it,
+      // instead of a second deal for the same business.
+      const open = await openDealOfBusiness(prisma, {
+        id: doc.deal.id,
+        tenantId: doc.tenantId,
+        merchantId,
+      });
+      if (open) {
+        await mergeDealInto(prisma, { fromId: doc.deal.id, toId: open.id });
+        dealId = open.id;
+        merchantId = open.merchantId;
+        joined = true;
+      }
     }
   }
-  const conflicts = await applyApplication(
-    prisma,
-    { dealId: doc.deal.id, merchantId },
-    reading,
-    mode,
-  );
+  const conflicts = await applyApplication(prisma, { dealId, merchantId }, reading, mode);
   const masked = maskApplication(reading);
   await prisma.$transaction([
     prisma.document.update({
@@ -124,7 +135,7 @@ export async function handleApplicationRead(prisma: PrismaClient, job: ClaimedJo
       },
     }),
     prisma.deal.update({
-      where: { id: doc.deal.id },
+      where: { id: dealId },
       data: {
         applicationData: {
           documentId: doc.id,
@@ -138,7 +149,7 @@ export async function handleApplicationRead(prisma: PrismaClient, job: ClaimedJo
     }),
     prisma.dealEvent.create({
       data: {
-        dealId: doc.deal.id,
+        dealId,
         type: "application_read",
         actorType: fromText ? "system" : "ai",
         payload: {
@@ -147,17 +158,18 @@ export async function handleApplicationRead(prisma: PrismaClient, job: ClaimedJo
           conflicts: conflicts.length,
           signed: reading.signed,
           ...(newDeal ? { internalOnly: true } : {}),
+          ...(joined ? { receivedAgain: true } : {}),
         },
       },
     }),
   ]);
   // Signed at upload (New deal): the signature goes on Ascend's application as soon as it is
   // complete; then the signed copy is the one lenders get.
-  await autoApplyUploadSignature(prisma, doc.tenantId, doc.deal.id).catch((err: unknown) =>
-    console.error(`[deal ${doc.deal!.id}] upload signature not applied`, err),
+  await autoApplyUploadSignature(prisma, doc.tenantId, dealId).catch((err: unknown) =>
+    console.error(`[deal ${dealId}] upload signature not applied`, err),
   );
   // The application lenders get, filled from what was just read (skipped once signed).
-  await fileAscendApplication(prisma, doc.tenantId, doc.deal.id).catch((err: unknown) =>
-    console.error(`[deal ${doc.deal!.id}] Ascend application not filed`, err),
+  await fileAscendApplication(prisma, doc.tenantId, dealId).catch((err: unknown) =>
+    console.error(`[deal ${dealId}] Ascend application not filed`, err),
   );
 }
