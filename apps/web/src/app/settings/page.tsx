@@ -62,7 +62,13 @@ async function retryFailedJobs() {
   const user = await requireUser();
   if (user.role !== "ADMIN" && user.role !== "MANAGER") redirect("/settings");
   const prisma = getPrisma();
-  const types: JobType[] = ["PARSE_REPLY", "STATEMENT_EXTRACT", "APPLICATION_READ"];
+  const types: JobType[] = [
+    "PARSE_REPLY",
+    "STATEMENT_EXTRACT",
+    "STATEMENT_SCRUB",
+    "RISK_REPORT",
+    "APPLICATION_READ",
+  ];
   const failed = await prisma.job.findMany({
     where: { tenantId: user.tenantId, status: "FAILED", type: { in: types } },
     select: { id: true },

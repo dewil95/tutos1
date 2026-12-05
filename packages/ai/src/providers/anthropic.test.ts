@@ -72,6 +72,33 @@ describe("ClaudeClient.structured", () => {
     expect((params as unknown as Record<string, unknown>).fallbacks).toBeUndefined();
   });
 
+  it("sends Claude a schema without the value constraints it rejects, and still enforces them", async () => {
+    const { client, create } = clientWith(fakeMessage({}), () => undefined);
+    const strict = z
+      .object({
+        answer: z.number().int().min(0).max(100),
+        tags: z.array(z.string().min(1)).max(3),
+        month: z.string().regex(/^\d{4}-\d{2}$/),
+      })
+      .strict();
+    await client
+      .structured({
+        job: "A1_STATEMENT_EXTRACTION",
+        promptVersion: "test.v1",
+        system: "stable instructions",
+        user: [{ type: "text", text: "question" }],
+        schema: strict,
+      })
+      .catch(() => undefined); // the fake answer does not fit this schema; the request is what matters
+    const sent = JSON.stringify(
+      (create.mock.calls[0]![0] as { output_config: { format: { schema: unknown } } }).output_config
+        .format.schema,
+    );
+    for (const k of ["minimum", "maximum", "maxItems", "minLength", "pattern"])
+      expect(sent).not.toContain(`"${k}"`);
+    expect(sent).toContain('"additionalProperties":false');
+  });
+
   it("sets a request timeout so long answers (statements) are not refused by the SDK", async () => {
     const { client, create } = clientWith(fakeMessage({}), () => undefined);
     await client.structured({

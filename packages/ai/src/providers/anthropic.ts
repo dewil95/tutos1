@@ -7,6 +7,7 @@ import {
   AiUnavailableError,
   ZERO_USAGE,
   hashInput,
+  stripSchemaKeys,
   type AiRunRecord,
   type AiRunSink,
   type ContentPart,
@@ -24,6 +25,26 @@ const FALLBACK_BETA = "server-side-fallback-2026-07-01";
  * long answer (statement reading allows 32k tokens) with "Streaming is required".
  */
 const LONG_REQUEST_MS = 10 * 60_000;
+
+/** JSON-schema keywords Claude's structured output rejects ("property 'maxItems' is not supported"). */
+const CLAUDE_DROP_KEYS = new Set([
+  "$schema",
+  "$id",
+  "minimum",
+  "maximum",
+  "exclusiveMinimum",
+  "exclusiveMaximum",
+  "multipleOf",
+  "minLength",
+  "maxLength",
+  "pattern",
+  "format",
+  "minItems",
+  "maxItems",
+  "uniqueItems",
+  "minProperties",
+  "maxProperties",
+]);
 
 export interface ClaudeClientOptions {
   anthropic?: Anthropic;
@@ -71,7 +92,13 @@ export class ClaudeClient implements LlmClient {
     const effort = input.effort ?? "medium";
     const started = Date.now();
     const inputHash = hashInput([input.system, input.user, input.promptVersion]);
-    const jsonSchema = z.toJSONSchema(input.schema, { target: "draft-2020-12" });
+    // Claude's structured output takes the shape (types, enums, required, no extra keys) but
+    // refuses value constraints; those still hold, because the answer is parsed with the zod
+    // schema below.
+    const jsonSchema = stripSchemaKeys(
+      z.toJSONSchema(input.schema, { target: "draft-2020-12" }),
+      CLAUDE_DROP_KEYS,
+    );
     const base = {
       job: input.job,
       promptVersion: input.promptVersion,
