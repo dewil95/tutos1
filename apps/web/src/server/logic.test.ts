@@ -15,6 +15,7 @@ import { advanceStage, forwardStage, statusForIntent } from "./jobs/parseReply";
 import { dealProfile } from "./lenders";
 import { nextStep, type NextStepInput } from "./nextStep";
 import { quietDays } from "./quiet";
+import { duplicateStatements } from "./dealMerge";
 import { buildUpdateEmail, newSince } from "./submissionUpdates";
 import { latestOffer, latestReply, repliesFor } from "./replies";
 import { parsePositions, positionsToText } from "./submissions";
@@ -139,6 +140,28 @@ describe("updated files to lenders that have the deal", () => {
     const docs = [at("2026-11-01"), at("2026-11-20"), at("2026-12-04")];
     expect(newSince(docs, new Date("2026-11-10"))).toHaveLength(2);
     expect(newSince(docs, null)).toHaveLength(0);
+  });
+});
+
+describe("the same statement twice on a deal", () => {
+  const st = (id: string, last4: string | null, from: string, to: string, at: string) => ({
+    id,
+    fileName: `${id}.pdf`,
+    type: "BANK_STATEMENT",
+    accountLast4: last4,
+    periodStart: new Date(from),
+    periodEnd: new Date(to),
+    createdAt: new Date(at),
+  });
+  it("flags the later file of the same account and period, and nothing else", () => {
+    const dupes = duplicateStatements([
+      st("oct", "1234", "2026-10-01", "2026-10-31", "2026-11-02"),
+      st("oct-again", "1234", "2026-10-01", "2026-10-31", "2026-11-20"),
+      st("oct-other-account", "9999", "2026-10-01", "2026-10-31", "2026-11-20"),
+      st("nov", "1234", "2026-11-01", "2026-11-30", "2026-12-01"),
+      { ...st("unread", null, "2026-10-01", "2026-10-31", "2026-12-02"), periodStart: null },
+    ]);
+    expect([...dupes]).toEqual([["oct-again", "oct.pdf"]]);
   });
 });
 

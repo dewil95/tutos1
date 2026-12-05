@@ -1,6 +1,7 @@
 import { getPrisma } from "@mca/db";
 import { notFound, redirect } from "next/navigation";
 import { requireUser } from "@/server/auth";
+import { mergedInto } from "@/server/dealMerge";
 import {
   consentFor,
   hasSignedApplication,
@@ -25,6 +26,9 @@ async function SignStep({ dealId, error }: { dealId: string; error?: string }) {
     select: { id: true },
   });
   if (!deal) notFound();
+  // The business already had a deal being worked: the upload went onto it.
+  const joinedDeal = await mergedInto(prisma, deal.id);
+  if (joinedDeal) redirect(`/deals/${joinedDeal}?joined=1`);
   const dealPage = `/deals/${deal.id}`;
   if (await hasSignedApplication(prisma, deal.id)) {
     const signedDoc = await prisma.document.findFirst({

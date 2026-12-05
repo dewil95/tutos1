@@ -1,3 +1,4 @@
+import { mergedInto } from "./dealMerge";
 import { decryptSecret, getPrisma, purgeTenant, type PrismaClient } from "@mca/db";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { databaseReady } from "./testDb";
@@ -250,10 +251,14 @@ describe.runIf(await databaseReady())("upload → Ascend application → signed 
     expect(defaultPackage([...docs, signed])).toEqual([signed.id]);
   });
 
-  it("moves a returning merchant's new deal onto their record", async () => {
+  it("puts a returning merchant's new application on their open deal, not a second deal", async () => {
     reading.current = READING;
     const first = await prisma.merchant.findFirstOrThrow({
       where: { tenantId, legalName: "Sample Tacos LLC" },
+    });
+    const open = await prisma.deal.findFirstOrThrow({
+      where: { merchantId: first.id, stage: { notIn: ["DEAD", "DECLINED", "FUNDED"] } },
+      orderBy: { createdAt: "desc" },
     });
     reading.current = {
       ...READING,
@@ -262,18 +267,50 @@ describe.runIf(await databaseReady())("upload → Ascend application → signed 
     const { merchant, deal, doc, job } = await uploadedDeal();
     await handleApplicationRead(prisma, job(doc.id));
 
+    // The upload's own deal is closed and points at the open one; its file moved there.
     const d = await prisma.deal.findUniqueOrThrow({ where: { id: deal.id } });
-    expect(d.merchantId).toBe(first.id);
+    expect(d.stage).toBe("DEAD");
+    expect(await mergedInto(prisma, deal.id)).toBe(open.id);
+    expect((await prisma.document.findUniqueOrThrow({ where: { id: doc.id } })).dealId).toBe(
+      open.id,
+    );
     expect(await prisma.merchant.findUnique({ where: { id: merchant.id } })).toBeNull();
-    // What the CRM already had wins; the difference waits for a person.
+    // What the CRM already had wins; the difference waits for a person, on the open deal.
     expect((await prisma.merchant.findUniqueOrThrow({ where: { id: first.id } })).phone).toBe(
       "305-555-0199",
     );
-    expect(d.applicationData).toMatchObject({
+    expect(
+      (await prisma.deal.findUniqueOrThrow({ where: { id: open.id } })).applicationData,
+    ).toMatchObject({
       conflicts: [
         expect.objectContaining({ field: "merchant.phone", fromApplication: "305-555-0000" }),
       ],
     });
+  });
+
+  it("keeps a new deal for a merchant whose only deals are funded or closed (a renewal)", async () => {
+    reading.current = READING;
+    const first = await prisma.merchant.findFirstOrThrow({
+      where: { tenantId, legalName: "Sample Tacos LLC" },
+    });
+    const before = await prisma.deal.findMany({
+      where: { merchantId: first.id },
+      select: { id: true, stage: true },
+    });
+    await prisma.deal.updateMany({
+      where: { merchantId: first.id, stage: { notIn: ["DEAD", "DECLINED"] } },
+      data: { stage: "FUNDED" },
+    });
+    const { deal, doc, job } = await uploadedDeal();
+    await handleApplicationRead(prisma, job(doc.id));
+    const d = await prisma.deal.findUniqueOrThrow({ where: { id: deal.id } });
+    expect(d.merchantId).toBe(first.id);
+    expect(d.stage).not.toBe("DEAD");
+    expect(await mergedInto(prisma, deal.id)).toBeNull();
+    // Put the other tests' deals back as they were, and take this one out of their way.
+    for (const b of before)
+      await prisma.deal.update({ where: { id: b.id }, data: { stage: b.stage } });
+    await prisma.deal.update({ where: { id: deal.id }, data: { stage: "DEAD" } });
   });
 
   it("marks a file that is not an application", async () => {

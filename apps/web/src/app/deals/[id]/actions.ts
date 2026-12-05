@@ -1,5 +1,7 @@
 "use server";
 
+import { JOINABLE_STAGES, mergeDealInto } from "@/server/dealMerge";
+import { otherDealsOfBusiness } from "@/server/merchants";
 import { queueSubmissionUpdates } from "@/server/submissionUpdates";
 import { asList, enqueueJob, getPrisma, type DealStage, type DocumentType } from "@mca/db";
 import { after } from "next/server";
@@ -88,8 +90,10 @@ export async function uploadFiles(dealId: string, form: FormData) {
     const type = String(form.get("type") ?? "") as DocumentType | "";
     const files = form.getAll("files").filter((f): f is File => f instanceof File && f.size > 0);
     if (files.length === 0) throw new Error("Choose at least one file.");
+    const started = new Date();
+    const repeated: string[] = [];
     for (const f of files) {
-      await storeDealFile(prisma, mailbox, {
+      const stored = await storeDealFile(prisma, mailbox, {
         tenantId: user.tenantId,
         dealId,
         merchantId: deal.merchantId,
@@ -102,8 +106,15 @@ export async function uploadFiles(dealId: string, form: FormData) {
         uploadedById: user.id,
         type: type || undefined,
       });
+      // The same bytes were already on the deal: nothing was added.
+      if (stored.createdAt < started) repeated.push(f.name);
     }
-    target = back(dealId, { uploaded: String(files.length) });
+    target = back(dealId, {
+      ...(files.length > repeated.length
+        ? { uploaded: String(files.length - repeated.length) }
+        : {}),
+      ...(repeated.length ? { repeated: repeated.join(", ").slice(0, 400) } : {}),
+    });
   } catch (err) {
     target = back(dealId, { error: err instanceof Error ? err.message : String(err) });
   }
@@ -429,6 +440,35 @@ export async function closeDeal(dealId: string, form: FormData) {
   ]);
   revalidatePath("/");
   redirect("/?show=closed");
+}
+
+/** This deal is a second one for a business that has a deal being worked: move its files there. */
+export async function mergeIntoDeal(dealId: string, form: FormData) {
+  const user = await requireUser();
+  const prisma = getPrisma();
+  const toId = String(form.get("targetId") ?? "");
+  let target: string;
+  try {
+    const deal = await prisma.deal.findFirst({ where: { id: dealId, tenantId: user.tenantId } });
+    if (!deal) throw new Error("Deal not found.");
+    const same = (await otherDealsOfBusiness(prisma, deal)).find((d) => d.id === toId);
+    if (!same || !JOINABLE_STAGES.includes(same.stage))
+      throw new Error("That deal is not an open deal of the same business.");
+    if (
+      await prisma.submission.count({
+        where: { dealId, status: { notIn: ["DRAFT", "WITHDRAWN"] } },
+      })
+    )
+      throw new Error(
+        "This deal was already sent to lenders, so it cannot be merged. Close the other one as a duplicate instead.",
+      );
+    await mergeDealInto(prisma, { fromId: dealId, toId, actorId: user.id });
+    target = back(toId, { joined: "1" });
+  } catch (err) {
+    target = back(dealId, { error: err instanceof Error ? err.message : String(err) });
+  }
+  revalidatePath("/");
+  redirect(target);
 }
 
 /** The rep on the deal: a teammate, or nobody. */
