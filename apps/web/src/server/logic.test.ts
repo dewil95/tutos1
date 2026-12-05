@@ -14,6 +14,7 @@ import {
 import { advanceStage, forwardStage, statusForIntent } from "./jobs/parseReply";
 import { dealProfile } from "./lenders";
 import { nextStep, type NextStepInput } from "./nextStep";
+import { quietDays } from "./quiet";
 import { latestOffer, latestReply, repliesFor } from "./replies";
 import { parsePositions, positionsToText } from "./submissions";
 
@@ -119,6 +120,56 @@ describe("deal profile for the lender ranking", () => {
   });
 });
 
+describe("quiet deals", () => {
+  const day = 86_400_000;
+  const now = new Date("2026-12-05T12:00:00Z");
+  const ago = (d: number) => new Date(now.getTime() - d * day);
+
+  it("counts the days since the last thing that happened, only on shopped deals", () => {
+    expect(
+      quietDays(
+        { stage: "SUBMITTED", stageChangedAt: ago(9), lastActivityAt: null, lastSentAt: null },
+        now,
+      ),
+    ).toBe(9);
+    expect(
+      quietDays(
+        { stage: "SUBMITTED", stageChangedAt: ago(9), lastActivityAt: ago(2), lastSentAt: null },
+        now,
+      ),
+    ).toBeNull();
+    expect(
+      quietDays(
+        {
+          stage: "SUBMITTED",
+          stageChangedAt: ago(20),
+          lastActivityAt: ago(12),
+          lastSentAt: ago(8),
+        },
+        now,
+      ),
+    ).toBe(8);
+    expect(
+      quietDays(
+        { stage: "SUBMITTED", stageChangedAt: ago(6), lastActivityAt: null, lastSentAt: null },
+        now,
+      ),
+    ).toBeNull();
+    expect(
+      quietDays(
+        { stage: "DOCS_RECEIVED", stageChangedAt: ago(30), lastActivityAt: null, lastSentAt: null },
+        now,
+      ),
+    ).toBeNull();
+    expect(
+      quietDays(
+        { stage: "FUNDED", stageChangedAt: ago(30), lastActivityAt: null, lastSentAt: null },
+        now,
+      ),
+    ).toBeNull();
+  });
+});
+
 describe("next step on the deal page", () => {
   const base: NextStepInput = {
     stage: "DOCS_RECEIVED",
@@ -132,6 +183,20 @@ describe("next step on the deal page", () => {
     contractsRequested: false,
     submissions: [],
   };
+  it("a quiet deal says so on top of the usual step, with who to chase", () => {
+    const quiet = nextStep({
+      ...base,
+      stage: "SUBMITTED",
+      quietDays: 9,
+      submissions: [sub("Mazal", "SENT"), sub("Essential", "DECLINED")],
+    });
+    expect(quiet?.tone).toBe("warn");
+    expect(quiet?.title).toContain("Quiet for 9 days");
+    expect(quiet?.detail).toContain("Follow up with the lenders");
+    const moving = nextStep({ ...base, stage: "SUBMITTED", submissions: [sub("Mazal", "SENT")] });
+    expect(moving?.title).not.toContain("Quiet");
+  });
+
   const sub = (
     funder: string,
     status: NextStepInput["submissions"][number]["status"],

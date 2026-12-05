@@ -8,6 +8,7 @@ import { requireUser } from "@/server/auth";
 import { defaultPackage } from "@/server/documents";
 import { emailDryRun } from "@/server/env";
 import { otherDealsOfBusiness } from "@/server/merchants";
+import { quietDays } from "@/server/quiet";
 import { nextStep } from "@/server/nextStep";
 import { latestOffer, latestReply, loggedActivityIds, repliesFor } from "@/server/replies";
 import { portalLinkFrom } from "@/server/telegram";
@@ -26,6 +27,7 @@ import { WhatsAppPanel } from "./WhatsAppPanel";
 import { AscendApplicationPanel } from "./AscendApplicationPanel";
 import {
   analyseDealStatements,
+  assignRep,
   closeDeal,
   confirmClawback,
   relabelDocument,
@@ -264,8 +266,24 @@ export default async function DealPage({
   const otherDeals = await otherDealsOfBusiness(prisma, deal);
   const openOthers = otherDeals.filter((d) => !["DEAD", "DECLINED"].includes(d.stage));
 
+  // Teammates who can own a deal, for the rep picker in the header.
+  const reps = await prisma.user.findMany({
+    where: { tenantId: user.tenantId, isActive: true },
+    select: { id: true, name: true },
+    orderBy: { name: "asc" },
+  });
+
   // The one line at the top: what is going on and the single thing to do about it.
   const next = nextStep({
+    quietDays: quietDays({
+      stage: deal.stage,
+      stageChangedAt: deal.stageChangedAt,
+      lastActivityAt: activities[0]?.occurredAt ?? null,
+      lastSentAt: thisDealSubs.reduce<Date | null>(
+        (m, s) => (s.sentAt && (!m || s.sentAt > m) ? s.sentAt : m),
+        null,
+      ),
+    }),
     stage: deal.stage,
     reading: reading?.state ?? null,
     missing: missing.map((m) => m.label),
@@ -297,6 +315,9 @@ export default async function DealPage({
         requested={deal.requestedAmount ? Number(deal.requestedAmount) : null}
         state={deal.merchant.state}
         ownerName={deal.owner?.name ?? null}
+        ownerId={deal.ownerId}
+        reps={reps}
+        assign={assignRep.bind(null, id)}
         source={deal.source}
         driveFolderId={deal.driveFolderId}
         lostReason={deal.lostReason}

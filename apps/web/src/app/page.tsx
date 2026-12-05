@@ -1,4 +1,5 @@
 import { getPrisma, type DealStage } from "@mca/db";
+import { quietDays } from "@/server/quiet";
 import { requireUser } from "@/server/auth";
 import { READING_PLACEHOLDER } from "@/server/ascendApplication";
 
@@ -50,6 +51,8 @@ interface BoardDeal {
   linkSent: boolean;
   /** WhatsApp application chat state, if the deal came in on WhatsApp. */
   whatsapp: string | null;
+  /** Days nothing has moved on a shopped deal; null when it is moving. */
+  quietDays: number | null;
 }
 
 /** Board badge for WhatsApp deals: what the chat is waiting on. */
@@ -89,9 +92,11 @@ async function loadDeals(
         },
         submissions: {
           where: { status: { notIn: ["DRAFT", "WITHDRAWN"] } },
-          select: { id: true },
+          select: { id: true, sentAt: true },
+          orderBy: { sentAt: "desc" },
           take: 1,
         },
+        activities: { select: { occurredAt: true }, orderBy: { occurredAt: "desc" }, take: 1 },
       },
       orderBy: { updatedAt: "desc" },
       take: 300,
@@ -113,6 +118,12 @@ async function loadDeals(
         sent: d.submissions.length > 0,
         linkSent: d.webApplications.length > 0,
         whatsapp: d.whatsapp?.status ?? null,
+        quietDays: quietDays({
+          stage: d.stage,
+          stageChangedAt: d.stageChangedAt,
+          lastActivityAt: d.activities[0]?.occurredAt ?? null,
+          lastSentAt: d.submissions[0]?.sentAt ?? null,
+        }),
       })),
       error: null,
     };
@@ -197,6 +208,11 @@ export default async function DealBoardPage({
                   ) : null}
                   {d.stage === "RENEWAL_ELIGIBLE" ? (
                     <span className="tag attention">Renewal eligible</span>
+                  ) : null}
+                  {d.quietDays ? (
+                    <span className="tag attention" title="Nothing has moved on this deal">
+                      Quiet {d.quietDays}d · follow up
+                    </span>
                   ) : null}
                   {d.whatsapp ? (
                     <span
