@@ -1046,6 +1046,14 @@ export default async function DealPage({
                                     Watermarked
                                   </span>
                                 ) : null}
+                                {(d.fraudFlags as { scanReader?: unknown } | null)?.scanReader ? (
+                                  <span
+                                    className="tag"
+                                    title="A scan or photo: read to text on the server first, then by the AI"
+                                  >
+                                    Scan, read with OCR
+                                  </span>
+                                ) : null}
                                 {d.internalOnly ? (
                                   <span className="tag" title="Never sent to a lender">
                                     Team only

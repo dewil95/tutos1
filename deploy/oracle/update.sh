@@ -40,6 +40,27 @@ as_app env DATABASE_PATH="$DATABASE_PATH" pnpm db:migrate
 # Lender addresses and appetite come from docs/funder-appetite-matrix.csv: apply any change.
 as_app env DATABASE_PATH="$DATABASE_PATH" pnpm db:sync-lenders
 
+echo "== Scan reader"
+# OCRia-nano reads scanned statements to text before the AI does. It is optional: if this
+# step fails the CRM works as before, so it never stops a deploy.
+OCR_DIR=/opt/ascend-ocr
+install_scan_reader() {
+  if [ ! -x "$OCR_DIR/bin/pip" ]; then
+    dpkg -s python3-venv >/dev/null 2>&1 ||
+      apt-get -o DPkg::Lock::Timeout=120 install -y -q python3-venv || return 1
+    mkdir -p "$OCR_DIR" && chown "$APP_USER:$APP_USER" "$OCR_DIR" || return 1
+    as_app python3 -m venv "$OCR_DIR" || return 1
+  fi
+  as_app "$OCR_DIR/bin/pip" install --quiet --disable-pip-version-check liteparse==2.22.0 || return 1
+  as_app "$OCR_DIR/bin/lit" models list 2>/dev/null | grep -q ocria-nano ||
+    as_app "$OCR_DIR/bin/lit" models pull ocria-nano@1.0.1 >/dev/null || return 1
+}
+if install_scan_reader; then
+  echo "Scan reader ready."
+else
+  echo "Scan reader not installed; the CRM runs without it." >&2
+fi
+
 echo "== Restart"
 systemctl restart ascend-crm
 for _ in $(seq 1 30); do
