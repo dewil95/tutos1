@@ -1862,3 +1862,28 @@ table.deals th a.sort svg.up {
 .deal-panels[data-active="timeline"] > [data-tab]:not([data-tab="timeline"]) {
   display: none;
 }
+
+/* Files tab: every file on the deal. */
+table.files-table td.file-name {
+  min-width: 220px;
+  max-width: 380px;
+  overflow-wrap: anywhere;
+  font-weight: 500;
+}
+table.files-table .type-select select {
+  padding: 3px 6px;
+  font-size: 12.5px;
+  text-transform: capitalize;
+}
+table.files-table .flags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+table.files-table th.num,
+table.files-table td.num {
+  text-align: right;
+  white-space: nowrap;
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+}
