@@ -1,7 +1,16 @@
 import { appetiteSummary, type LenderRow } from "@/server/lenders";
 
 /** One lender in "Ship the file": the tick, the fit, what the sheet says, where the email goes. */
-export function LenderItem({ row, checked }: { row: LenderRow; checked: boolean }) {
+export function LenderItem({
+  row,
+  checked,
+  insight,
+}: {
+  row: LenderRow;
+  checked: boolean;
+  /** What this lender usually does with Ascend's files (offer, speed, decline reason). */
+  insight?: string;
+}) {
   const { funder: f, to, cc, problem, already, eligible, score, reasons: all } = row;
   const appetite = appetiteSummary(f);
   const reasons = all.filter((r) => !appetite.includes(r));
@@ -36,6 +45,7 @@ export function LenderItem({ row, checked }: { row: LenderRow; checked: boolean 
           ) : null}
         </div>
       ) : null}
+      {insight && !already ? <div className="lender-meta small insight">{insight}</div> : null}
       {!problem ? (
         <div
           className="addr"

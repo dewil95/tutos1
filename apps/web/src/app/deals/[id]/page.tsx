@@ -18,7 +18,14 @@ import { latestOffer, latestReply, loggedActivityIds, repliesFor } from "@/serve
 import { portalLinkFrom } from "@/server/telegram";
 import { positionsToText } from "@/server/submissions";
 import { pendingUploadSignature, reviewSnapshot } from "@/server/webApplication";
-import { dealProfile, lenderHistory, lenderRows } from "@/server/lenders";
+import {
+  dealProfile,
+  insightLine,
+  lenderHistory,
+  lenderInsights,
+  lenderRows,
+  matchBasis,
+} from "@/server/lenders";
 import { SubmitButton } from "@/app/SubmitButton";
 import { LenderItem } from "./LenderItem";
 import { SelectTopLenders } from "./SelectTopLenders";
@@ -231,24 +238,33 @@ export default async function DealPage({
   const pendingStatements = unreadStatements.length - unreadable.length;
   const scrubError = failedJob(`scrub:${id}`)?.lastError ?? null;
   const riskError = failedJob(`risk:${id}`)?.lastError ?? null;
-  const history = await lenderHistory(prisma, user.tenantId, deal.paperGrade);
   const activePositions = await prisma.position.count({ where: { dealId: id, isActive: true } });
+  // What the deal is matched on: also shown to the rep above the lender list.
+  const profile = dealProfile({
+    paperGrade: deal.paperGrade,
+    avgMonthlyTrueRevenue: metrics?.avgMonthlyTrueRevenue ?? null,
+    startDate: deal.merchant.startDate,
+    // Typed positions or advances the bank scrub saw still debiting, whichever is more.
+    existingPositions: Math.max(positions.length, activePositions),
+    requestedAmount: deal.requestedAmount ? Number(deal.requestedAmount) : null,
+    state: deal.merchant.state,
+    naics: deal.merchant.naics,
+    industry: deal.merchant.industry,
+  });
+  const history = await lenderHistory(
+    prisma,
+    user.tenantId,
+    deal.paperGrade,
+    profile.existingPositions,
+  );
+  const insights = await lenderInsights(prisma, user.tenantId);
+  const basis = matchBasis(profile);
   const rows = lenderRows({
     funders,
     tenant,
     history,
     alreadySubmitted: submittedFunderIds,
-    profile: dealProfile({
-      paperGrade: deal.paperGrade,
-      avgMonthlyTrueRevenue: metrics?.avgMonthlyTrueRevenue ?? null,
-      startDate: deal.merchant.startDate,
-      // Typed positions or advances the bank scrub saw still debiting, whichever is more.
-      existingPositions: Math.max(positions.length, activePositions),
-      requestedAmount: deal.requestedAmount ? Number(deal.requestedAmount) : null,
-      state: deal.merchant.state,
-      naics: deal.merchant.naics,
-      industry: deal.merchant.industry,
-    }),
+    profile,
   });
 
   const missing = missingInputs(application.draft, application.pii);
@@ -882,6 +898,19 @@ export default async function DealPage({
                   each: To = the lender&apos;s first address · CC = its other addresses + team (
                   {asList(tenant.teamCc).join(", ") || "none"}) · never BCC
                 </p>
+                <p className="small match-basis">
+                  <strong>Matched on:</strong> {basis.known.join(" · ")}.
+                  {basis.missing.length ? (
+                    <span className="warn">
+                      {" "}
+                      Not known yet: {basis.missing.join(", ")}
+                      {basis.missing.includes("monthly revenue") || basis.missing.includes("grade")
+                        ? " (run the bank scrub for a sharper match)"
+                        : ""}
+                      .
+                    </span>
+                  ) : null}
+                </p>
                 <SelectTopLenders />
                 <ul className="lenders">
                   {shown.map((row) => (
@@ -889,6 +918,7 @@ export default async function DealPage({
                       key={row.funder.id}
                       row={row}
                       checked={recommended.has(row.funder.id)}
+                      insight={insightLine(insights.get(row.funder.id))}
                     />
                   ))}
                 </ul>
@@ -899,7 +929,12 @@ export default async function DealPage({
                     </summary>
                     <ul className="lenders">
                       {rest.map((row) => (
-                        <LenderItem key={row.funder.id} row={row} checked={false} />
+                        <LenderItem
+                          key={row.funder.id}
+                          row={row}
+                          checked={false}
+                          insight={insightLine(insights.get(row.funder.id))}
+                        />
                       ))}
                     </ul>
                   </details>

@@ -12,9 +12,9 @@ import {
   subjectMentions,
 } from "./inbox/route";
 import { advanceStage, forwardStage, statusForIntent } from "./jobs/parseReply";
-import { dealProfile } from "./lenders";
 import { nextStep, type NextStepInput } from "./nextStep";
 import { quietDays } from "./quiet";
+import { dealProfile, insightLine, matchBasis } from "./lenders";
 import { duplicateStatements } from "./dealMerge";
 import { buildUpdateEmail, newSince } from "./submissionUpdates";
 import { latestOffer, latestReply, repliesFor } from "./replies";
@@ -162,6 +162,59 @@ describe("the same statement twice on a deal", () => {
       { ...st("unread", null, "2026-10-01", "2026-10-31", "2026-12-02"), periodStart: null },
     ]);
     expect([...dupes]).toEqual([["oct-again", "oct.pdf"]]);
+  });
+});
+
+describe("where to shop: what the match is based on", () => {
+  it("names what is known and what is missing", () => {
+    const b = matchBasis(
+      dealProfile({
+        paperGrade: null,
+        avgMonthlyTrueRevenue: null,
+        startDate: null,
+        existingPositions: 2,
+        requestedAmount: 60_000,
+        state: "fl",
+        naics: null,
+        industry: "Restaurant",
+      }),
+    );
+    expect(b.known).toEqual(["2 existing positions", "$60,000 requested", "FL", "restaurant"]);
+    expect(b.missing).toEqual(["grade", "monthly revenue", "start date"]);
+  });
+
+  it("says what a lender usually does only once there is enough to say", () => {
+    const base = {
+      funderId: "f",
+      name: "Sample Capital",
+      sent: 9,
+      approved: 3,
+      declined: 4,
+      pending: 2,
+      funded: 0,
+      forwarded: 0,
+      approvalRate: 3 / 7,
+      declineReasons: [{ reason: "Too many positions", count: 3 }],
+      typicalOffer: { offers: 3, amount: 45_000, factor: 1.32, termDays: null, points: null },
+      medianReplyHours: 5.2,
+      approvedGrades: [],
+      approvedStates: [],
+      maxPositionsApproved: 1,
+      lastSentAt: null,
+    };
+    expect(insightLine(base)).toBe(
+      "typical offer $45,000 at 1.32 · answers in about 5 h · declines mostly for too many positions (3)",
+    );
+    expect(
+      insightLine({
+        ...base,
+        approved: 1,
+        declined: 0,
+        declineReasons: [],
+        typicalOffer: { ...base.typicalOffer, offers: 1 },
+      }),
+    ).toBe("");
+    expect(insightLine(undefined)).toBe("");
   });
 });
 
