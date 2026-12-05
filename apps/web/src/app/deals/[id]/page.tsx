@@ -1,3 +1,4 @@
+import { TypeSelect } from "./TypeSelect";
 import { DealTabs } from "./DealTabs";
 import type { FunderReply } from "@mca/ai";
 import type { PositionLine } from "@mca/connectors";
@@ -59,6 +60,13 @@ const DOC_TYPES: DocumentType[] = [
 ];
 
 const label = (s: string) => s.replace(/_/g, " ").toLowerCase();
+const day = (d: Date) =>
+  d.toLocaleDateString("en-US", {
+    month: "short",
+    day: "numeric",
+    year: "2-digit",
+    timeZone: "UTC",
+  });
 const money = (n: number | null | undefined) =>
   n === null || n === undefined ? "—" : `$${Math.round(n).toLocaleString("en-US")}`;
 const kb = (n: number) =>
@@ -440,7 +448,7 @@ export default async function DealPage({
           { key: "overview", label: "Overview", attention: openOthers.length > 0 },
           { key: "application", label: "Application", attention: !signedCopy },
           { key: "lenders", label: "Lenders", count: thisDealSubs.length },
-          { key: "files", label: "Files", count: documents.length },
+          { key: "files", label: "Files", count: allDocuments.length },
           { key: "scrub", label: "Bank scrub" },
           { key: "timeline", label: "Timeline", count: activities.length },
         ]}
@@ -921,7 +929,103 @@ export default async function DealPage({
         </div>
         <div data-tab="files">
           <section className="panel" id="files">
-            <h2>Add files</h2>
+            <h2>Files</h2>
+            {allDocuments.length === 0 ? (
+              <p className="empty">
+                No files yet. Upload below, or have the merchant email them to{" "}
+                {tenant.fromAddress ?? "the funding inbox"}.
+              </p>
+            ) : (
+              <div className="tablewrap">
+                <table className="grid files-table">
+                  <thead>
+                    <tr>
+                      <th>File</th>
+                      <th>Type</th>
+                      <th>Statement</th>
+                      <th className="num">Size</th>
+                      <th>From</th>
+                      <th>Added</th>
+                      <th>Notes</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {[...allDocuments]
+                      .sort((x, y) => y.createdAt.getTime() - x.createdAt.getTime())
+                      .map((d) => {
+                        const sentTo = thisDealSubs.filter(
+                          (sub) =>
+                            sub.status !== "DRAFT" && asList(sub.packageDocumentIds).includes(d.id),
+                        ).length;
+                        return (
+                          <tr key={d.id}>
+                            <td className="file-name">
+                              {d.driveWebViewLink ? (
+                                <a href={d.driveWebViewLink} target="_blank" rel="noreferrer">
+                                  {d.fileName}
+                                </a>
+                              ) : (
+                                d.fileName
+                              )}
+                            </td>
+                            <td>
+                              <TypeSelect
+                                action={relabelDocument.bind(null, id)}
+                                documentId={d.id}
+                                type={d.type}
+                                types={DOC_TYPES.map((t) => ({ value: t, label: label(t) }))}
+                              />
+                            </td>
+                            <td className="small">
+                              {d.periodStart && d.periodEnd ? (
+                                <>
+                                  {day(d.periodStart)} – {day(d.periodEnd)}
+                                  {d.accountLast4 ? (
+                                    <span className="faint"> · ••{d.accountLast4}</span>
+                                  ) : null}
+                                </>
+                              ) : (
+                                <span className="faint">—</span>
+                              )}
+                            </td>
+                            <td className="num small">{kb(d.sizeBytes)}</td>
+                            <td className="small">{d.uploadedVia.replace(/_/g, " ")}</td>
+                            <td className="small when">{day(d.createdAt)}</td>
+                            <td>
+                              <span className="flags">
+                                {sentTo ? (
+                                  <span className="tag">
+                                    Sent to {sentTo} lender{sentTo === 1 ? "" : "s"}
+                                  </span>
+                                ) : null}
+                                {repeats.has(d.id) ? (
+                                  <span className="tag attention" title="Same account and period">
+                                    Same statement as {repeats.get(d.id)}
+                                  </span>
+                                ) : null}
+                                {d.watermarked ? (
+                                  <span
+                                    className="tag attention"
+                                    title={d.watermarkReason ?? undefined}
+                                  >
+                                    Watermarked
+                                  </span>
+                                ) : null}
+                                {d.internalOnly ? (
+                                  <span className="tag" title="Never sent to a lender">
+                                    Team only
+                                  </span>
+                                ) : null}
+                              </span>
+                            </td>
+                          </tr>
+                        );
+                      })}
+                  </tbody>
+                </table>
+              </div>
+            )}
+            <h3>Add files</h3>
             <form action={uploadFiles.bind(null, id)} className="row">
               <input
                 type="file"
@@ -940,27 +1044,9 @@ export default async function DealPage({
               <button type="submit">Upload to Drive</button>
             </form>
             <p className="small muted">
-              Up to 10 MB per upload. Larger files: email them to the funding inbox.
+              Up to 10 MB per upload. Larger files: email them to the funding inbox. To send files
+              to lenders, tick them on the Lenders tab.
             </p>
-            {documents.length ? (
-              <details>
-                <summary className="small">Fix a file type</summary>
-                {documents.map((d) => (
-                  <form key={d.id} action={relabelDocument.bind(null, id)} className="row small">
-                    <input type="hidden" name="documentId" value={d.id} />
-                    <span>{d.fileName}</span>
-                    <select name="type" defaultValue={d.type}>
-                      {DOC_TYPES.map((t) => (
-                        <option key={t} value={t}>
-                          {label(t)}
-                        </option>
-                      ))}
-                    </select>
-                    <button type="submit">Save</button>
-                  </form>
-                ))}
-              </details>
-            ) : null}
           </section>
         </div>
         <div data-tab="scrub">
