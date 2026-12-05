@@ -405,6 +405,38 @@ export async function closeDeal(dealId: string, form: FormData) {
   redirect("/?show=closed");
 }
 
+/** The rep on the deal: a teammate, or nobody. */
+export async function assignRep(dealId: string, form: FormData) {
+  const user = await requireUser();
+  const prisma = getPrisma();
+  const deal = await prisma.deal.findFirst({ where: { id: dealId, tenantId: user.tenantId } });
+  if (!deal) redirect("/");
+  const ownerId = String(form.get("ownerId") ?? "").trim() || null;
+  if (ownerId) {
+    const rep = await prisma.user.findFirst({
+      where: { id: ownerId, tenantId: user.tenantId, isActive: true },
+      select: { id: true },
+    });
+    if (!rep) redirect(back(dealId, { error: "That teammate is not on this team." }));
+  }
+  if (ownerId !== deal.ownerId) {
+    await prisma.$transaction([
+      prisma.deal.update({ where: { id: dealId }, data: { ownerId } }),
+      prisma.dealEvent.create({
+        data: {
+          dealId,
+          type: "rep_assigned",
+          actorType: "user",
+          actorId: user.id,
+          payload: { ownerId, previousOwnerId: deal.ownerId },
+        },
+      }),
+    ]);
+  }
+  revalidatePath("/");
+  redirect(back(dealId, {}));
+}
+
 /** Puts a closed deal back where it was. */
 export async function reopenDeal(dealId: string) {
   const user = await requireUser();

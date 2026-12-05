@@ -1,4 +1,5 @@
 import type { OfferOption } from "@mca/ai";
+import { QUIET_AFTER_DAYS } from "./quiet";
 import { editTelegramMessage, escapeTelegramHtml, sendTelegramMessage } from "@mca/connectors";
 import { decryptSecret, type Prisma, type PrismaClient } from "@mca/db";
 
@@ -14,6 +15,7 @@ export const TELEGRAM_EVENTS = [
   ["contract", "Contracts / funding call"],
   ["funded", "Funded"],
   ["closed", "Deal closed"],
+  ["quiet", "Quiet for 7 days (nothing moved)"],
   ["failures", "CRM job failures"],
 ] as const;
 export type TelegramEvent = (typeof TELEGRAM_EVENTS)[number][0];
@@ -71,6 +73,7 @@ const EVENT_TYPES: Record<Exclude<TelegramEvent, "failures">, string[]> = {
   decline: ["funder_declined"],
   stips: ["funder_stip_request"],
   contract: ["funder_contract_sent", "funder_contract_signed", "funder_funding_call"],
+  quiet: ["deal_quiet"],
   funded: ["funder_funded"],
   closed: ["deal_closed"],
 };
@@ -180,6 +183,14 @@ export function formatTelegramEvent(
       return `🎉 <b>Funded</b> · ${tail([who, funder, summary])}`;
     case "closed":
       return `🗂 <b>Closed</b> · ${tail([who, typeof p.reason === "string" ? esc(p.reason) : null])}`;
+    case "quiet":
+      return `⏳ <b>Quiet ${typeof p.days === "number" ? p.days : QUIET_AFTER_DAYS} days</b> · ${tail(
+        [
+          who,
+          typeof p.stage === "string" ? esc(p.stage.replace(/_/g, " ").toLowerCase()) : null,
+          typeof p.advice === "string" ? esc(p.advice) : null,
+        ],
+      )}`;
     case "failures":
       return null;
   }

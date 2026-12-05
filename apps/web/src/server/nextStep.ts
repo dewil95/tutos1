@@ -1,4 +1,5 @@
 import type { DealStage, SubmissionStatus } from "@mca/db";
+import { quietAdvice } from "./quiet";
 
 /** What the deal page knows that decides the one thing to do next. */
 export interface NextStepInput {
@@ -16,6 +17,8 @@ export interface NextStepInput {
   scrubbed: boolean;
   /** Contracts were requested from a lender (the deal has a sold amount). */
   contractsRequested: boolean;
+  /** Days nothing has moved on the deal (see quiet.ts); null when it is moving. */
+  quietDays?: number | null;
   submissions: {
     funder: string;
     status: SubmissionStatus;
@@ -43,6 +46,17 @@ const names = (xs: string[]) =>
  * Null when the deal is closed (the header says so) or funded.
  */
 export function nextStep(d: NextStepInput): NextStep | null {
+  const step = baseStep(d);
+  if (!step || !d.quietDays || step.tone === "bad") return step;
+  return {
+    ...step,
+    tone: "warn",
+    title: `${step.title} Quiet for ${d.quietDays} days.`,
+    detail: [quietAdvice(d.stage), step.detail].filter(Boolean).join(" "),
+  };
+}
+
+function baseStep(d: NextStepInput): NextStep | null {
   if (CLOSED.includes(d.stage)) return null;
   if (d.stage === "FUNDED") return { tone: "ok", title: "Funded." };
 

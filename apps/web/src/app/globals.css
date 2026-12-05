@@ -1574,3 +1574,24 @@ ul.unmatched form {
   color: var(--warn, #b45309);
   border-color: currentColor;
 }
+
+/* Rep picker in the deal header: looks like the other facts until you click it. */
+.facts .rep-select {
+  display: inline;
+}
+.facts .rep-select select {
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--ink);
+  border: 1px solid transparent;
+  border-radius: 6px;
+  padding: 0 2px;
+  background: transparent;
+  cursor: pointer;
+}
+.facts .rep-select select:hover,
+.facts .rep-select select:focus {
+  border-color: var(--line-strong);
+  background: var(--paper, #fff);
+}

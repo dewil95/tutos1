@@ -1,4 +1,5 @@
 import type { DealStage } from "@mca/db";
+import { RepSelect } from "./RepSelect";
 
 const STEPS: { label: string; stages: DealStage[] }[] = [
   { label: "Documents", stages: ["INTAKE", "DOCS_REQUESTED"] },
@@ -28,12 +29,16 @@ export interface DealHeaderProps {
   requested: number | null;
   state: string | null;
   ownerName: string | null;
+  ownerId: string | null;
+  /** Teammates who can own the deal. */
+  reps: { id: string; name: string }[];
   source: string;
   driveFolderId: string | null;
   lostReason: string | null;
   /** Server actions bound to this deal. */
   close: (form: FormData) => Promise<void>;
   reopen: () => Promise<void>;
+  assign: (form: FormData) => Promise<void>;
 }
 
 const money = (n: number) => `$${Math.round(n).toLocaleString("en-US")}`;
@@ -67,11 +72,9 @@ export function DealHeader(p: DealHeaderProps) {
               <span>
                 Source <b>{p.source}</b>
               </span>
-              {p.ownerName ? (
-                <span>
-                  Rep <b>{p.ownerName}</b>
-                </span>
-              ) : null}
+              <span>
+                Rep <RepSelect reps={p.reps} ownerId={p.ownerId} action={p.assign} />
+              </span>
             </div>
           </div>
           {p.driveFolderId ? (
