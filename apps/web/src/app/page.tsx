@@ -81,6 +81,7 @@ async function loadDeals(
         stageChangedAt: d.stageChangedAt,
         createdAt: d.createdAt,
         lastActivityAt: d.activities[0]?.occurredAt ?? null,
+        lastSentAt: d.submissions[0]?.sentAt ?? null,
         lostReason: d.lostReason,
         signed:
           d.signatures.length > 0 || d.documents.some((doc) => doc.uploadedVia !== "generated"),
