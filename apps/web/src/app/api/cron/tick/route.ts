@@ -2,6 +2,7 @@ import { timingSafeEqual } from "node:crypto";
 import { appUrl, tickBudgetMs } from "@/server/env";
 import { enqueueJob, getPrisma } from "@mca/db";
 import { alertJobFailures } from "@/server/jobs/alerts";
+import { backfillEinHashes } from "@/server/merchants";
 import { pushTelegramUpdates } from "@/server/telegram";
 import { runDueJobs } from "@/server/jobs/runner";
 import { whatsappConfigured } from "@/server/whatsapp/config";
@@ -68,6 +69,10 @@ async function tick(req: Request) {
       console.error(`[alert] ${err instanceof Error ? err.message : String(err)}`);
       return { emailed: [] as string[] };
     },
+  );
+  // Merchants recorded before the EIN key existed get theirs, a few hundred per tick.
+  await backfillEinHashes(prisma).catch((err: unknown) =>
+    console.error(`[ein] ${err instanceof Error ? err.message : String(err)}`),
   );
   // Deal updates to Telegram, per tenant; a Telegram hiccup never fails the tick.
   let telegram = 0;

@@ -1,6 +1,7 @@
 import type { ApplicationReading } from "@mca/ai";
 import { encryptSecret, type EntityType, type PrismaClient } from "@mca/db";
 import { requireEnv } from "./env";
+import { einHash } from "./merchants";
 
 /** A requested amount below this is a misread, not a request. */
 export const MIN_REQUESTED_AMOUNT = 1000;
@@ -73,6 +74,7 @@ export async function applyApplication(
     if (!merchant.einEncrypted || mode === "overwrite") {
       merchantData.einEncrypted = enc(b.ein);
       merchantData.einLast4 = last4(b.ein);
+      merchantData.einHash = einHash(merchant.tenantId, b.ein);
     } else if (merchant.einLast4 !== last4(b.ein)) {
       conflicts.push({
         field: "merchant.ein",

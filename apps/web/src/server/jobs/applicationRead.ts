@@ -84,12 +84,13 @@ export async function handleApplicationRead(prisma: PrismaClient, job: ClaimedJo
   if (newDeal && !typedByHand) {
     mode = "overwrite";
     const legalName = reading.business.legalName?.trim();
+    // By EIN first (the same business whatever the name was typed as), then by name.
     const match =
-      legalName && !noMerchantMatch
+      (legalName || reading.business.ein) && !noMerchantMatch
         ? await findMerchantMatch(
             prisma,
             doc.tenantId,
-            legalName,
+            legalName ?? "",
             reading.business.ein ?? undefined,
             merchantId,
           )

@@ -1554,3 +1554,23 @@ ul.unmatched > li {
 ul.unmatched form {
   flex-wrap: wrap;
 }
+
+/* A business with other deals on the board (same record or same EIN). */
+.other-deals h2 {
+  color: var(--warn, #b45309);
+}
+.other-deals li.row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: baseline;
+  padding: 4px 0;
+}
+.other-deals form.inline {
+  display: inline;
+  margin-left: auto;
+}
+.tag.attention {
+  color: var(--warn, #b45309);
+  border-color: currentColor;
+}

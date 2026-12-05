@@ -141,6 +141,14 @@ export function classifyReplyByRules(input: ReplyRuleInput): FunderReply | null 
   const hasTerms = MONEY.test(text) || FACTOR.test(text) || TERMS.test(text);
   const aboutAFile = /new deal submission|submission|application|\bdeal\b/i.test(subject);
 
+  // A renewal notice: the lender says the funded merchant can renew.
+  if (/\b(eligible for renewal|renewal eligible|up for renewal|ready (for|to) renew)\b/i.test(text))
+    return base(
+      "OTHER",
+      `${who}: ${input.merchantName ?? "the merchant"} is eligible for renewal.`,
+      input,
+    );
+
   // Marketing: a blast with no deal in the subject and no reply prefix.
   if (!aboutAFile && !/^\s*(re|fw|fwd)\s*:/i.test(subject) && MARKETING.test(text))
     return base("MARKETING", `${who}: a mailing, not about a file.`, input, { confidence: 0.85 });

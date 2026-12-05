@@ -195,6 +195,9 @@ export default async function DealBoardPage({
                   {col.key === "ready" && d.stage === "PRE_UNDERWRITING" ? (
                     <span className="tag">Scrubbed</span>
                   ) : null}
+                  {d.stage === "RENEWAL_ELIGIBLE" ? (
+                    <span className="tag attention">Renewal eligible</span>
+                  ) : null}
                   {d.whatsapp ? (
                     <span
                       className={`tag wa ${["HANDOFF", "ABANDONED"].includes(d.whatsapp) ? "attention" : ""}`}

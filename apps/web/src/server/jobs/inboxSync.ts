@@ -30,6 +30,17 @@ export interface InboxSyncPayload {
 }
 
 const CLOSED_STAGES = ["FUNDED", "DECLINED", "DEAD"] as const;
+/**
+ * Deals a lender's answer can still be about: open, or closed in the last 90 days (a funded
+ * deal gets commission notes, renewal notices and late declines; a dead one a late answer).
+ * New submissions and merchant mail still go to open deals only.
+ */
+const answerable = () => ({
+  OR: [
+    { stage: { notIn: [...CLOSED_STAGES] } },
+    { stageChangedAt: { gt: new Date(Date.now() - 90 * 86_400_000) } },
+  ],
+});
 const MAX_BODY = 50_000;
 
 export interface InboxCtx {
@@ -389,7 +400,7 @@ async function matchFunderSubmission(ctx: Ctx, m: InboundEmail, funderId: string
   });
   if (inThread) return inThread;
   const open = await prisma.submission.findMany({
-    where: { funderId, deal: { tenantId: ctx.tenantId, stage: { notIn: [...CLOSED_STAGES] } } },
+    where: { funderId, deal: { tenantId: ctx.tenantId, ...answerable() } },
     include,
     orderBy: { sentAt: "desc" },
     take: 200,
@@ -434,7 +445,6 @@ async function ingestFunderMail(ctx: Ctx, m: InboundEmail, funderId: string) {
  */
 async function submissionFromReply(ctx: Ctx, m: InboundEmail, funderId: string) {
   const { prisma, tenantId } = ctx;
-  const openStage = { notIn: [...CLOSED_STAGES] };
   let dealId: string | null = null;
 
   const sameThread = await prisma.activity.findFirst({
@@ -448,7 +458,7 @@ async function submissionFromReply(ctx: Ctx, m: InboundEmail, funderId: string) 
     const ids = await merchantIdsByName(prisma, tenantId, name, { includeDba: true });
     const deal = ids.length
       ? await prisma.deal.findFirst({
-          where: { tenantId, merchantId: { in: ids }, stage: openStage },
+          where: { tenantId, merchantId: { in: ids }, ...answerable() },
           orderBy: { createdAt: "desc" },
         })
       : null;
@@ -456,7 +466,7 @@ async function submissionFromReply(ctx: Ctx, m: InboundEmail, funderId: string) 
   }
   if (!dealId) {
     const open = await prisma.deal.findMany({
-      where: { tenantId, stage: openStage },
+      where: { tenantId, ...answerable() },
       include: { merchant: { select: { legalName: true, dba: true } } },
       orderBy: { createdAt: "desc" },
       take: 300,

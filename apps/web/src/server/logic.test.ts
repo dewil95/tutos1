@@ -295,6 +295,8 @@ describe("reply → status", () => {
     expect(forwardStage("STIPS", "OFFER_ACCEPTED")).toBeNull();
     expect(forwardStage("CONTRACT_OUT", "OFFER_ACCEPTED")).toBeNull();
     expect(forwardStage("FUNDED", "OFFER_ACCEPTED")).toBeNull();
+    expect(forwardStage("FUNDED", "RENEWAL_ELIGIBLE")).toBe("RENEWAL_ELIGIBLE");
+    expect(forwardStage("SUBMITTED", "RENEWAL_ELIGIBLE")).toBe("RENEWAL_ELIGIBLE");
     expect(forwardStage("DEAD", "OFFER_ACCEPTED")).toBeNull();
   });
 

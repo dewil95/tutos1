@@ -19,20 +19,22 @@ datasource db {
 // ---------------------------------------------------------------------------
 
 model Tenant {
-  id                 String   @id @default(cuid())
+  id                 String    @id @default(cuid())
   name               String
-  slug               String   @unique
+  slug               String    @unique
   // Broker registration numbers per state (e.g. {"VA":"CFB-1234","TX":"..."}) printed on docs
-  stateRegistrations Json     @default("{}")
-  settings           Json     @default("{}")
+  stateRegistrations Json      @default("{}")
+  settings           Json      @default("{}")
   /// Address submissions are sent from, e.g. funding@ascendfund.co
   fromAddress        String?
   /// Team members copied on every lender submission (after the lender's own CC addresses)
-  teamCc             Json     @default("[]")
-  /** When admins were last emailed about failed jobs (at most once an hour). */
+  teamCc             Json      @default("[]")
+  /**
+   * When admins were last emailed about failed jobs (at most once an hour).
+   */
   lastFailureAlertAt DateTime?
-  createdAt          DateTime @default(now())
-  updatedAt          DateTime @updatedAt
+  createdAt          DateTime  @default(now())
+  updatedAt          DateTime  @updatedAt
 
   users                 User[]
   leads                 Lead[]
@@ -198,6 +200,9 @@ model Merchant {
   entityType    EntityType?
   einEncrypted  String? // field-level encrypted
   einLast4      String?
+  /// One-way key of the EIN per tenant ("" when the EIN on file cannot be read): same
+  /// business, whatever the name was typed as.
+  einHash       String?
   naics         String?
   industry      String?
   startDate     DateTime?
@@ -224,6 +229,7 @@ model Merchant {
   updatedAt DateTime   @updatedAt
 
   @@index([tenantId, legalName])
+  @@index([tenantId, einHash])
 }
 
 model Owner {
