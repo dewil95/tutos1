@@ -131,7 +131,24 @@ export interface LenderHistory {
   submittedSameGrade?: number;
   /** Most existing positions on a file this lender approved (null: never approved one). */
   maxPositionsApproved?: number | null;
+  /** Answers (approved or declined) on files with the same number of positions as this deal. */
+  answeredLike?: number;
+  approvedLike?: number;
+  /** Files sent more than a week ago, and how many of those the lender never answered. */
+  settled?: number;
+  silent?: number;
 }
+
+/** Files are compared by how many advances the merchant already has: 0, 1, 2, or 3 and more. */
+export function positionBucket(positions: number): string {
+  return positions >= 3 ? "3+" : String(Math.max(0, positions));
+}
+const bucketLabel = (positions: number) =>
+  positions <= 0
+    ? "no positions"
+    : positions === 1
+      ? "1 position"
+      : `${positionBucket(positions)} positions`;
 
 export interface RankedFunder extends FunderMatch {
   /** 0–100; eligible lenders always rank above ineligible ones. */
@@ -200,6 +217,19 @@ export function rankFunders(
       const rate = (h.approved + 1) / (h.submitted + 2);
       score += (rate - 0.5) * 30 + (sameGrade !== null ? (sameGrade - 0.5) * 10 : 0);
       reasons.push(`approved ${h.approved} of ${h.submitted} sent`);
+      // What it did with files like this one says more than its overall record.
+      if (h.answeredLike && h.answeredLike >= 2) {
+        const like = ((h.approvedLike ?? 0) + 1) / (h.answeredLike + 2);
+        score += (like - 0.5) * 24;
+        reasons.push(
+          `approved ${h.approvedLike ?? 0} of ${h.answeredLike} with ${bucketLabel(deal.existingPositions)}`,
+        );
+      }
+      // A lender that rarely answers costs a slot in the send.
+      if (h.settled && h.settled >= 4 && (h.silent ?? 0) / h.settled >= 0.6) {
+        score -= 6;
+        reasons.push(`no answer on ${h.silent} of ${h.settled}`);
+      }
       // Two or more approvals show what the lender actually takes.
       if (h.approved >= 2 && h.maxPositionsApproved != null) {
         if (deal.existingPositions > h.maxPositionsApproved) {

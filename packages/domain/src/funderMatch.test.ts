@@ -1,5 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { matchFunders, rankFunders, type DealProfile, type FunderProgramRule } from "./funderMatch";
+import {
+  matchFunders,
+  positionBucket,
+  rankFunders,
+  type DealProfile,
+  type FunderProgramRule,
+} from "./funderMatch";
 
 const programs: FunderProgramRule[] = [
   {
@@ -201,6 +207,34 @@ describe("rankFunders", () => {
       "b-second": { submitted: 2, approved: 1, declined: 1, maxPositionsApproved: 0 },
     });
     expect(few[0]!.reasons.some((x) => x.startsWith("has approved up to"))).toBe(false);
+  });
+
+  it("weighs what a lender did with files like this one above its overall record", () => {
+    const twin = { ...programs[1]!, programId: "b-twin", funderName: "Funder B2" };
+    const overall = { submitted: 10, approved: 5, declined: 5 };
+    const r = rankFunders({ ...second, existingPositions: 1 }, [programs[1]!, twin], {
+      "b-second": { ...overall, answeredLike: 4, approvedLike: 0 },
+      "b-twin": { ...overall, answeredLike: 4, approvedLike: 4 },
+    });
+    expect(r.map((x) => x.funderName)).toEqual(["Funder B2", "Funder B"]);
+    expect(r[0]!.reasons).toContain("approved 4 of 4 with 1 position");
+    // One answer on a similar file is not a pattern.
+    const one = rankFunders({ ...second, existingPositions: 1 }, [programs[1]!], {
+      "b-second": { ...overall, answeredLike: 1, approvedLike: 1 },
+    });
+    expect(one[0]!.reasons.some((x) => x.includes("with 1 position"))).toBe(false);
+    expect([0, 1, 2, 3, 7].map(positionBucket)).toEqual(["0", "1", "2", "3+", "3+"]);
+  });
+
+  it("ranks down a lender that rarely answers", () => {
+    const twin = { ...programs[1]!, programId: "b-twin", funderName: "Funder B2" };
+    const overall = { submitted: 10, approved: 3, declined: 2 };
+    const r = rankFunders(second, [programs[1]!, twin], {
+      "b-second": { ...overall, settled: 10, silent: 7 },
+      "b-twin": { ...overall, settled: 10, silent: 1 },
+    });
+    expect(r.map((x) => x.funderName)).toEqual(["Funder B2", "Funder B"]);
+    expect(r[1]!.reasons).toContain("no answer on 7 of 10");
   });
 
   it("still ranks before statements are analysed (no grade or revenue yet)", () => {

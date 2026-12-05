@@ -1887,3 +1887,19 @@ table.files-table td.num {
   font-family: var(--font-mono);
   font-variant-numeric: tabular-nums;
 }
+
+/* What the lender match is based on, above the lender list. */
+.match-basis {
+  margin: 6px 0 8px;
+  color: var(--muted);
+}
+.match-basis strong {
+  color: var(--ink);
+  font-weight: 600;
+}
+.match-basis .warn {
+  color: var(--warn);
+}
+.lender-meta.insight {
+  color: var(--faint);
+}

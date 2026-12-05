@@ -19,7 +19,7 @@ export function SelectTopLenders({ n = 5 }: { n?: number }) {
         Clear
       </button>
       <span className="muted">
-        Sorted by fit: appetite rules, then each lender&apos;s approvals on Ascend files.
+        Sorted by fit: appetite rules, then what each lender did with Ascend files like this one.
       </span>
     </p>
   );
