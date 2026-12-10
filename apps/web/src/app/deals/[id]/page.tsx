@@ -8,6 +8,7 @@ import { notFound } from "next/navigation";
 import { dealApplication, missingInputs } from "@/server/ascendApplication";
 import { requireUser } from "@/server/auth";
 import { defaultPackage } from "@/server/documents";
+import { SizedFileInput } from "@/app/SizedFileInput";
 import { emailDryRun } from "@/server/env";
 import { otherDealsOfBusiness } from "@/server/merchants";
 import { duplicateStatements, JOINABLE_STAGES } from "@/server/dealMerge";
@@ -1070,8 +1071,7 @@ export default async function DealPage({
             )}
             <h3>Add files</h3>
             <form action={uploadFiles.bind(null, id)} className="row">
-              <input
-                type="file"
+              <SizedFileInput
                 name="files"
                 multiple
                 accept=".pdf,.png,.jpg,.jpeg,.heic,.docx,.xlsx,.csv"
@@ -1087,7 +1087,7 @@ export default async function DealPage({
               <button type="submit">Upload to Drive</button>
             </form>
             <p className="small muted">
-              Up to 10 MB per upload. Larger files: email them to the funding inbox. To send files
+              Up to 24 MB per upload. Larger files: email them to the funding inbox. To send files
               to lenders, tick them on the Lenders tab.
             </p>
           </section>

@@ -1,3 +1,4 @@
+import { SizedFileInput } from "@/app/SizedFileInput";
 import type { MissingField, OwnerPii } from "@/server/ascendApplication";
 import type { Draft } from "@/server/whatsapp/questions";
 import { SignaturePad } from "@/app/application/[token]/SignaturePad";
@@ -399,8 +400,7 @@ export function AscendApplicationPanel({
               <details className="small">
                 <summary className="muted">Replace the signed copy</summary>
                 <form action={uploadSignedApplication.bind(null, dealId)} className="row">
-                  <input
-                    type="file"
+                  <SizedFileInput
                     name="signed"
                     accept="application/pdf,image/jpeg,image/png"
                     multiple
@@ -507,8 +507,7 @@ export function AscendApplicationPanel({
                 <li>
                   <strong>Upload the signed copy</strong>{" "}
                   <form action={uploadSignedApplication.bind(null, dealId)} className="row">
-                    <input
-                      type="file"
+                    <SizedFileInput
                       name="signed"
                       accept="application/pdf,image/jpeg,image/png"
                       multiple
