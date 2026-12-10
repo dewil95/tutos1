@@ -8,7 +8,7 @@ const nextConfig: NextConfig = {
   outputFileTracingRoot: fileURLToPath(new URL("../..", import.meta.url)),
   transpilePackages: ["@mca/db", "@mca/domain", "@mca/ai", "@mca/connectors"],
   // Uploads through the CRM; larger statements come in by email instead.
-  experimental: { serverActions: { bodySizeLimit: "10mb" } },
+  experimental: { serverActions: { bodySizeLimit: "25mb" } },
   serverExternalPackages: [
     "@google/genai",
     "@anthropic-ai/sdk",

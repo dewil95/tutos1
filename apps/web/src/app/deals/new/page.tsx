@@ -1,3 +1,4 @@
+import { SizedFileInput } from "@/app/SizedFileInput";
 import { getPrisma } from "@mca/db";
 import { notFound, redirect } from "next/navigation";
 import { requireUser } from "@/server/auth";
@@ -251,8 +252,7 @@ export default async function NewDealPage({
           <form action={createDealFromApplication} className="stack">
             <label className="field">
               Application (PDF or JPG/PNG photos) *
-              <input
-                type="file"
+              <SizedFileInput
                 name="application"
                 accept="application/pdf,image/jpeg,image/png"
                 multiple
@@ -261,9 +261,9 @@ export default async function NewDealPage({
             </label>
             <label className="field">
               Bank statements (optional, PDF)
-              <input type="file" name="statements" accept="application/pdf" multiple />
+              <SizedFileInput name="statements" accept="application/pdf" multiple />
             </label>
-            <p className="small muted">Up to 10 MB in total per upload.</p>
+            <p className="small muted">Up to 24 MB in total per upload.</p>
 
             <h2>2. Merchant signs Ascend&apos;s application here</h2>
             <div className="stack sign">
