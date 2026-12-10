@@ -56,6 +56,11 @@ describe("funder CSV", () => {
     const cashable = seeds.find((s) => s.name === "Cashable Funding")!;
     expect(cashable.program.minMonthlyRevenue).toBe(20000); // the team's sheet (was 30000 from replies)
     expect(mazal.program.positionAppetite).toContain("1st");
+    expect(mazal.program.minRevenueByPosition).toEqual({});
+    // BizFund asks for more revenue on a first or second position than on later ones.
+    const bizfund = seeds.find((s) => s.name === "BizFund")!;
+    expect(bizfund.program.minMonthlyRevenue).toBe(45000);
+    expect(bizfund.program.minRevenueByPosition).toEqual({ "1st": 100000, "2nd": 50000 });
     expect(mazal.program.preferredPositions).toEqual(["1st"]);
     for (const s of seeds.filter((x) => x.isActive)) expect(s.submissionTo).toMatch(/@/);
     // A lender on a free mailbox is matched by its exact address, never by gmail.com.

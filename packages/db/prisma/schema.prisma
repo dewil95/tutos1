@@ -516,6 +516,9 @@ model FunderProgram {
   portalUrl               String?
   paperGrades             Json              @default("[]") // ["A","B"]
   minMonthlyRevenue       Decimal?
+  /// A different revenue minimum for some positions, e.g. {"1st":100000,"2nd":50000};
+  /// positions not listed use minMonthlyRevenue
+  minRevenueByPosition    Json              @default("{}")
   minTimeInBusinessMonths Int?
   minFico                 Int?
   maxExistingPositions    Int?
