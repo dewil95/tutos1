@@ -126,6 +126,26 @@ describe("a statement that is not the bank's own file", () => {
     expect(r.flags[0]!.message).toContain("Sejda 3.2");
   });
 
+  it("flags a file that names no program but carries Adobe's save stamp", async () => {
+    const stamp = Buffer.from(
+      '\n<x:xmpmeta xmlns:x="adobe:ns:meta/" x:xmptk="Adobe XMP Core 9.1-c001 79.675d0f7, 2023/06/11-19:21:16">' +
+        "<xmp:ModifyDate>2026-12-07T17:30:18-05:00</xmp:ModifyDate><xmp:CreateDate>2026-12-07T17:29:59-05:00</xmp:CreateDate>" +
+        "</x:xmpmeta>\n",
+      "latin1",
+    );
+    // The bank's system left no program name; someone then saved the file from Adobe software.
+    const r = await inspectPdf(Buffer.concat([await pdf({}), stamp]));
+    expect(r.flags.map((x) => x.code)).toEqual(["RESAVED_UNNAMED"]);
+    expect(r.flags[0]!.message).toContain("2026-12-07");
+    // The same bank's untouched file: no program name and no stamp.
+    expect((await inspectPdf(await pdf({}))).flags).toEqual([]);
+    // A bank system built on Adobe's library names itself: its stamp is its own.
+    expect(
+      (await inspectPdf(Buffer.concat([await pdf({ producer: "Adobe PDF Library 10.1" }), stamp])))
+        .flags,
+    ).toEqual([]);
+  });
+
   it("flags a file that was saved a second time, but not a linearized one", async () => {
     const once = await pdf({ producer: BANK });
     expect((await inspectPdf(once)).revisions).toBe(1);
