@@ -9,6 +9,8 @@ import type { ClaimedJob, DealStage, Prisma, PrismaClient, SubmissionStatus } fr
 import { llmClient } from "../ai";
 import { tenantMailbox } from "../google";
 import { PermanentJobError } from "./errors";
+import { isPastedPicture } from "./inboxSync";
+import { storeDealFile } from "../documents";
 import { loggedActivityIds } from "../replies";
 
 export interface ParseReplyPayload {
@@ -16,6 +18,12 @@ export interface ParseReplyPayload {
   submissionId: string;
   /** Read from a history mailbox: learn from it, but open no stip chases for old requests. */
   history?: boolean;
+  /**
+   * A reply read before, queued again from Settings: the pictures pasted into its body are
+   * fetched first, and the AI reads it again only when there is one. Opens no stips and no
+   * commission a second time.
+   */
+  reread?: boolean;
 }
 
 /** Lender reply intent → submission status. null = leave the status as is. */
@@ -128,6 +136,41 @@ async function replyAttachments(
 }
 
 /**
+ * Fetches the pictures pasted into an email that was read before pictures were kept, and files
+ * them with the deal. Returns how many were saved; a message that is gone or in another
+ * mailbox counts as none.
+ */
+async function fetchPastedPictures(
+  prisma: PrismaClient,
+  activity: { id: string; tenantId: string; externalId: string | null },
+  deal: { id: string; merchantId: string },
+): Promise<number> {
+  if (!activity.externalId) return 0;
+  let saved = 0;
+  try {
+    const mailbox = await tenantMailbox(prisma, activity.tenantId);
+    const message = await mailbox.gmail.getMessage(activity.externalId);
+    for (const p of (message.inlineImages ?? []).filter(isPastedPicture).slice(0, 3)) {
+      const data = await mailbox.gmail.getAttachment(activity.externalId, p.attachmentId);
+      await storeDealFile(prisma, mailbox, {
+        tenantId: activity.tenantId,
+        dealId: deal.id,
+        merchantId: deal.merchantId,
+        file: { fileName: p.fileName, mimeType: p.mimeType, data },
+        uploadedVia: "funder_email",
+        gmailMessageId: activity.externalId,
+      });
+      saved++;
+    }
+  } catch (err) {
+    console.warn(
+      `[A8] ${activity.id}: pictures not fetched: ${err instanceof Error ? err.message : String(err)}`,
+    );
+  }
+  return saved;
+}
+
+/**
  * The offer this lender last gave on this file, from the replies already read: lets the model
  * complete a short change such as "50 days max" or "would do 3".
  */
@@ -156,7 +199,7 @@ async function previousOffer(
  * rows automatically.
  */
 export async function handleParseReply(prisma: PrismaClient, job: ClaimedJob): Promise<void> {
-  const { activityId, submissionId, history } = job.payload as unknown as ParseReplyPayload;
+  const { activityId, submissionId, history, reread } = job.payload as unknown as ParseReplyPayload;
   const [activity, sub] = await Promise.all([
     prisma.activity.findUnique({ where: { id: activityId } }),
     prisma.submission.findUnique({
@@ -165,17 +208,22 @@ export async function handleParseReply(prisma: PrismaClient, job: ClaimedJob): P
     }),
   ]);
   if (!activity || !sub) throw new PermanentJobError("activity or submission not found");
-  if (activity.aiSummary) return; // already parsed
+  if (activity.aiSummary && !reread) return; // already parsed
+  const before = reread ? (activity.aiSummary as unknown as FunderReply | null) : null;
+  // A second reading is only worth an AI call when a picture turned up.
+  if (reread && (await fetchPastedPictures(prisma, activity, sub.deal)) === 0) return;
 
   // Templated receipts, templated declines and marketing are read by rules, for free; only
   // emails that may carry terms or asks go to the model.
-  const byRules = classifyReplyByRules({
-    subject: activity.subject ?? "",
-    body: activity.body ?? "",
-    from: activity.fromAddress ?? "",
-    knownFunderName: sub.funder.name,
-    merchantName: sub.deal.merchant?.dba ?? sub.deal.merchant?.legalName ?? null,
-  });
+  const byRules = reread
+    ? null
+    : classifyReplyByRules({
+        subject: activity.subject ?? "",
+        body: activity.body ?? "",
+        from: activity.fromAddress ?? "",
+        knownFunderName: sub.funder.name,
+        merchantName: sub.deal.merchant?.dba ?? sub.deal.merchant?.legalName ?? null,
+      });
   const data =
     byRules ??
     (
@@ -201,10 +249,15 @@ export async function handleParseReply(prisma: PrismaClient, job: ClaimedJob): P
   const stage = renewalNotice
     ? forwardStage(sub.deal.stage, "RENEWAL_ELIGIBLE")
     : advanceStage(sub.deal.stage, data.intent);
+  // A second reading replaces its line in the log instead of adding one.
   const log = [
-    ...((sub.rawStatusLog as Prisma.JsonArray | null) ?? []),
+    ...((sub.rawStatusLog as { activityId?: string }[] | null) ?? []).filter(
+      (e) => !reread || e.activityId !== activityId,
+    ),
     { at: now.toISOString(), intent: data.intent, summary: data.summary, activityId },
   ] as Prisma.InputJsonArray;
+  // Nothing new in the second reading: keep the first, with no second event or post.
+  if (before && before.intent === data.intent && data.offers.length === 0) return;
 
   // One transaction: the "already parsed" marker on the activity and the status changes it
   // stands for land together, or not at all (a restart mid-way used to lose the status for good).
@@ -229,7 +282,7 @@ export async function handleParseReply(prisma: PrismaClient, job: ClaimedJob): P
     if (stage) {
       await tx.deal.update({ where: { id: sub.dealId }, data: { stage, stageChangedAt: now } });
     }
-    if (data.intent === "STIP_REQUEST" && !history) {
+    if (data.intent === "STIP_REQUEST" && !history && !reread) {
       for (const name of data.stips) {
         await tx.stipulation.create({
           data: {
@@ -240,7 +293,7 @@ export async function handleParseReply(prisma: PrismaClient, job: ClaimedJob): P
         });
       }
     }
-    if (data.intent === "FUNDED" && data.funded.commissionAmount !== null) {
+    if (data.intent === "FUNDED" && data.funded.commissionAmount !== null && !reread) {
       const days = data.funded.clawbackDays ?? sub.funder.clawbackDays;
       await tx.commission.create({
         data: {
