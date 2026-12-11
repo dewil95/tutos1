@@ -528,5 +528,169 @@
       "intent": "IN_REVIEW",
       "forwardedToAlternateFunder": "AltFund"
     }
+  },
+  {
+    "id": "chase-quotes-own-offer",
+    "input": {
+      "from": "subs@examplefunder-a.com",
+      "subject": "Re: New Deal Submission - Northside Diner LLC",
+      "body": "Whats needed here team?\n\nOn Fri, 13 Nov 2026 12:07:34 +0000, Alex Owens subs@examplefunder-a.com\nwrote:\nFunding approval\nNorthside Diner LLC\nCongratulations - your file has been approved\nApproval amount\n$15,000.00\nNumber of payments\n100\nRepayment\nDaily\nPayment Rate Commission Points\n$207.00 1.38 $0.00 0\n$208.50 1.39 $150.00 1\n$210.00 1.40 $300.00 2"
+    },
+    "expected": {
+      "intent": "FOLLOW_UP",
+      "offerCount": 0
+    }
+  },
+  {
+    "id": "chase-competition-quotes-offer",
+    "input": {
+      "from": "subs@examplefunder-a.com",
+      "subject": "Re: New Deal Submission - Northside Diner LLC",
+      "body": "In competition, first to sign docs wins!\n\nOn Fri, 13 Nov 2026 12:07:34 +0000, Alex Owens subs@examplefunder-a.com\nwrote:\nFunding approval\nNorthside Diner LLC\nCongratulations - your file has been approved\nApproval amount\n$15,000.00\nNumber of payments\n100\nRepayment\nDaily\nPayment Rate Commission Points\n$207.00 1.38 $0.00 0\n$208.50 1.39 $150.00 1\n$210.00 1.40 $300.00 2"
+    },
+    "expected": {
+      "intent": "FOLLOW_UP",
+      "offerCount": 0
+    }
+  },
+  {
+    "id": "docs-out-quotes-offer",
+    "input": {
+      "from": "deals@examplefunder-m.com",
+      "subject": "Re: New Deal Submission - Northside Diner LLC",
+      "body": "Docs out\n\nOn Fri, Nov 6, 2026 at 11:31 AM Example Funder M <\ndeals@examplefunder-m.com> wrote:\n> refi docs 8k 10% fees 45 days 1.55"
+    },
+    "expected": {
+      "intent": "CONTRACT_SENT",
+      "offerCount": 0
+    }
+  },
+  {
+    "id": "short-change-term-max",
+    "input": {
+      "from": "uw@examplefunder-c.com",
+      "subject": "Re: New Deal Submission - Northside Diner LLC",
+      "body": "50 days is max\n\nOn Thu, Nov 5, 2026 at 10:02 AM Example Funder C <uw@examplefunder-c.com> wrote:\n> 10K 40 Days"
+    },
+    "expected": {
+      "intent": "OFFER_REVISED",
+      "offerCount": 1,
+      "firstOffer": {
+        "advanceAmount": 10000,
+        "termDays": 50
+      }
+    }
+  },
+  {
+    "id": "short-change-amount",
+    "input": {
+      "from": "deals@examplefunder-m.com",
+      "subject": "Re: New Deal Submission - Northside Diner LLC",
+      "body": "would do 3\n\nOn Mon, Nov 16, 2026 at 4:31 PM Example Funder M <deals@examplefunder-m.com> wrote:\n> 5k 40 days"
+    },
+    "expected": {
+      "intent": "OFFER_REVISED",
+      "offerCount": 1,
+      "firstOffer": {
+        "advanceAmount": 3000
+      }
+    }
+  },
+  {
+    "id": "one-line-offer-with-remark",
+    "input": {
+      "from": "deals@examplefunder-n.com",
+      "subject": "Re: New Deal Submission - Northside Diner LLC",
+      "body": "$50k @ 26 weeks competing here\n\n--"
+    },
+    "expected": {
+      "intent": "APPROVED",
+      "offerCount": 1,
+      "firstOffer": {
+        "advanceAmount": 50000,
+        "numberOfPayments": 26,
+        "paymentFrequency": "WEEKLY"
+      }
+    }
+  },
+  {
+    "id": "one-line-offer-thousands",
+    "input": {
+      "from": "deals@examplefunder-n.com",
+      "subject": "Re: New Deal Submission - Northside Diner LLC",
+      "body": "$12 @ 25 weeks\n--"
+    },
+    "expected": {
+      "intent": "APPROVED",
+      "offerCount": 1,
+      "firstOffer": {
+        "advanceAmount": 12000,
+        "numberOfPayments": 25
+      }
+    }
+  },
+  {
+    "id": "one-line-offer-amount-payment",
+    "input": {
+      "from": "subs@examplefunder-t.com",
+      "subject": "Re: New Deal Submission - Northside Diner LLC",
+      "body": "20K 599 daily\n\nSubmissions\nEXAMPLE FUNDER T\nStraight lines. Fast funding."
+    },
+    "expected": {
+      "intent": "APPROVED",
+      "offerCount": 1,
+      "firstOffer": {
+        "advanceAmount": 20000,
+        "paymentAmount": 599,
+        "paymentFrequency": "DAILY"
+      }
+    }
+  },
+  {
+    "id": "approval-notice-with-documents",
+    "input": {
+      "from": "subs@examplefunder-l.com",
+      "subject": "Re: New Deal Submission - Northside Diner LLC",
+      "body": "[image: logo] <https://examplefunder-l.com/>\nPending final verification\nApproval Notice\nFunding • Simplified.\n[image: Image] Merchant:  Northside Diner LLC\n[image: Image] Approved Amount\n$20,000.00\n[image: Image] Daily Payment\n[image: Image] Term\n30 Days\n      Final terms are subject to underwriting and verification.\nNotes:\nDocumentation Required\nProvide clear photos/scans to avoid delays.\n1. Government ID\nDriver’s license or passport.\n2. Voided check\n3. Proof of ownership"
+    },
+    "expected": {
+      "intent": "APPROVED",
+      "offerCount": 1,
+      "approvalAmount": 20000,
+      "firstOffer": {
+        "advanceAmount": 20000,
+        "termDays": 30
+      }
+    }
+  },
+  {
+    "id": "offer-with-early-payoff-rate",
+    "input": {
+      "from": "subs@examplefunder-k.com",
+      "subject": "Re: New Deal Submission - Northside Diner LLC",
+      "body": "*Offer: $20k, 13w*\n*Early Payoff Discount*: You can adjust this to a Rate as low as 1.14 if\npaid in full within 14 days, or 1.10 if paid in full within 7 days\n*Origination Fee:* Typically 10%. Flexibility is available if needed and\ndetermined after Final Review."
+    },
+    "expected": {
+      "intent": "APPROVED",
+      "offerCount": 1,
+      "firstOffer": {
+        "advanceAmount": 20000,
+        "numberOfPayments": 13,
+        "factorRate": null
+      }
+    }
+  },
+  {
+    "id": "approval-pasted-as-picture",
+    "input": {
+      "from": "partner@examplefunder-b.com",
+      "subject": "Re: New Deal Submission - Northside Diner LLC",
+      "body": "Hi team,\n\nHere is the current approval\n\n[cid:9e00ec42-f1ab-43f8-979e-7abd652dc208]\n\nYou are competing - first partner to send DL/VC and request contract gets 24 hours for the merchant."
+    },
+    "expected": {
+      "intent": "APPROVED",
+      "offerCount": 0,
+      "offerInImage": true
+    }
   }
 ]

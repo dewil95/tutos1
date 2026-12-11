@@ -61,6 +61,11 @@ export interface InboundEmail {
   text: string;
   receivedAt: Date;
   attachments: InboundAttachmentRef[];
+  /**
+   * Pictures placed inside the message body (pasted screenshots, but also logos). Some lenders
+   * paste the approval as a picture, so lender mail keeps the ones that are not decoration.
+   */
+  inlineImages?: InboundAttachmentRef[];
 }
 
 export interface EmailProvider {
