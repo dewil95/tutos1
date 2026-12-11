@@ -1,4 +1,5 @@
 import type { FunderReply, OfferOption } from "../schemas/funderReply";
+import { declineCategoryFor, isReasonLabel, reasonsUnderHeading } from "./declineReason";
 import { newestPart } from "./replyRules";
 
 /**
@@ -211,19 +212,34 @@ export function guardReply(
     changes.push("read as an offer");
   }
 
+  // 5. A decline whose "reason" is the heading it was printed under ("...reason(s):").
+  let declineReasons = reply.declineReasons;
+  let declineCategory = reply.declineCategory;
+  if (intent === "DECLINED" && declineReasons.some(isReasonLabel)) {
+    const kept = declineReasons.filter((r) => !isReasonLabel(r));
+    declineReasons = kept.length ? kept : reasonsUnderHeading(newest);
+    declineCategory = declineCategoryFor(declineReasons);
+    changes.push(declineReasons.length ? "decline reason read by rule" : "heading removed");
+  }
+
   if (!changes.length) return { reply, changes };
   const first = offers[0];
   // An offer the rules found gets said in the one-line summary shown on the deal.
-  const byRule = changes.some((c) => c.endsWith("read by rule"));
+  const byRule = changes.some((c) => c.endsWith("offer read by rule") || c.startsWith("approval"));
+  const reasonFound = changes.includes("decline reason read by rule");
   return {
     changes,
     reply: {
       ...reply,
       intent,
       offers,
+      declineReasons,
+      declineCategory,
       summary: byRule
         ? `Offer: ${describeOffer([first!])}. ${reply.summary}`.slice(0, 300)
-        : reply.summary,
+        : reasonFound
+          ? `Declined: ${declineReasons.join("; ")}. ${reply.summary}`.slice(0, 300)
+          : reply.summary,
       offerBaseline: offers.length
         ? {
             ...reply.offerBaseline,

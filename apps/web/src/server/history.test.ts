@@ -184,7 +184,7 @@ describe("playbook math", () => {
     });
     expect(one!.declineReasons).toEqual([
       { reason: "Low revenue", count: 2 },
-      { reason: "too many positions", count: 1 },
+      { reason: "Too much existing debt", count: 1 },
     ]);
     expect(two).toMatchObject({ sent: 1, pending: 1, approvalRate: null });
 

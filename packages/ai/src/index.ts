@@ -7,6 +7,7 @@ export * from "./schemas/preUnderwriting";
 export * from "./schemas/funderReply";
 export * from "./jobs/a8FunderReplyParsing";
 export * from "./jobs/replyRules";
+export * from "./jobs/declineReason";
 export * from "./jobs/replyGuard";
 export * from "./jobs/a1StatementExtraction";
 export * from "./jobs/a2PositionDetection";

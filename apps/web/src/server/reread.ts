@@ -22,6 +22,8 @@ export interface RereadResult {
   changed: number;
   offersFound: number;
   copiesRemoved: number;
+  /** Declines whose stored "reason" was a heading, now holding the lender's actual reason. */
+  reasonsFixed: number;
   /** Replies with a picture in the body, queued so the picture is fetched and read. */
   pictures: number;
 }
@@ -40,6 +42,7 @@ export async function rereadReplies(prisma: PrismaClient, tenantId: string): Pro
     changed: 0,
     offersFound: 0,
     copiesRemoved: 0,
+    reasonsFixed: 0,
     pictures: 0,
   };
   const [subs, activities, files] = await Promise.all([
@@ -84,6 +87,7 @@ export async function rereadReplies(prisma: PrismaClient, tenantId: string): Pro
     let status = sub.status;
     let log = (sub.rawStatusLog as { activityId?: string; intent?: string }[] | null) ?? [];
     let logChanged = false;
+    let declineReason: string | null = null;
 
     for (const a of replies) {
       const was = a.aiSummary as unknown as FunderReply;
@@ -103,6 +107,13 @@ export async function rereadReplies(prisma: PrismaClient, tenantId: string): Pro
         const found = reply.offers.length > 0 && was.offers.length === 0;
         if (found) result.offersFound++;
         if (was.offers.length > 0 && reply.offers.length === 0) result.copiesRemoved++;
+        if (
+          reply.intent === "DECLINED" &&
+          reply.declineReasons.join("; ") !== was.declineReasons.join("; ")
+        ) {
+          declineReason = reply.declineReasons.join("; ") || "No reason given";
+          result.reasonsFixed++;
+        }
         log = log.map((e) => (e.activityId === a.id ? { ...e, intent: reply.intent } : e));
         logChanged = true;
         const stageNow = stages.get(sub.dealId) ?? sub.deal.stage;
@@ -163,7 +174,12 @@ export async function rereadReplies(prisma: PrismaClient, tenantId: string): Pro
     if (logChanged || status !== sub.status) {
       await prisma.submission.update({
         where: { id: sub.id },
-        data: { status, rawStatusLog: log as unknown as Prisma.InputJsonArray },
+        data: {
+          status,
+          rawStatusLog: log as unknown as Prisma.InputJsonArray,
+          // Only while the file still stands declined: a later offer keeps its own story.
+          ...(declineReason && status === "DECLINED" ? { declineReason } : {}),
+        },
       });
     }
   }

@@ -3,7 +3,7 @@ import { pdfBlock, textBlock, type StructuredCallResult, type LlmClient } from "
 import { FunderReplySchema, type FunderReply, type OfferOption } from "../schemas/funderReply";
 import { describeOffer, guardReply, splitReply } from "./replyGuard";
 
-export const A8_PROMPT_VERSION = "a8.v4";
+export const A8_PROMPT_VERSION = "a8.v5";
 
 export const A8_SYSTEM = `You classify emails that MCA funders send back to a broker (ISO) about a submitted deal, and extract the structured facts. You receive the subject, sender, and plain-text body, and sometimes the files attached to the email (offer sheets, approval grids, pictures of a grid) as PDFs. Produce JSON per the schema.
 
@@ -20,7 +20,7 @@ Reading the email:
 Intent rules:
 - ACKNOWLEDGED: templated receipt ("SUBMISSION RECEIVED", "FILE IN REVIEW", "Thank you for submitting your deal. We have received your submission"), even when it arrives as a new thread.
 - IN_REVIEW: a human or system says the file is moving forward without a decision ("moving to final review", "management will review Monday", "we're open and funding, update later today").
-- DECLINED: any pass/decline. Copy each reason verbatim into declineReasons and pick the closest declineCategory. "Does not meet minimum true revenue" → LOW_REVENUE; "bad balances"/"low balances" → BAD_BALANCES; "declining deposits"/"big drop in rev" → DECLINING_DEPOSITS; "multiple advances"/"too many positions" → TOO_MANY_POSITIONS; "took new funding in MTD" → NEW_FUNDING_MTD; "Black list, State - X" → STATE; "in debt settlement" → DEBT_SETTLEMENT. A decline with no reason → NO_REASON_GIVEN.
+- DECLINED: any pass/decline. Copy each reason verbatim into declineReasons (the reason itself, never the heading above it such as "the following reason(s):", "Rejection Details:" or "Reason"; when the reason is on the line under such a heading, take that line) and pick the closest declineCategory. "Does not meet minimum true revenue" → LOW_REVENUE; "bad balances"/"low balances" → BAD_BALANCES; "declining deposits"/"big drop in rev" → DECLINING_DEPOSITS; "multiple advances"/"too many positions" → TOO_MANY_POSITIONS; "took new funding in MTD"/"3 new MCA within 45 days"/"30-day post-funding waiting period" → NEW_FUNDING_MTD; "default"/"collections"/"bounced or stopped payments"/"NYSCEF" → PAYMENT_HISTORY; "pass no mca"/"minimum 2 months MCA history"/"cannot offer a first position" → NO_MCA_HISTORY; "small funding"/"low previous funding" → DEAL_TOO_SMALL; "excessive submissions"/"excessive MCA inquiries" → OVER_SHOPPED; "credit history"/"FICO" → CREDIT; "altered statements"/"inconsistent documents" → DOCUMENTS; "Black list, State - X" → STATE; "in debt settlement" → DEBT_SETTLEMENT. A decline with no reason → NO_REASON_GIVEN.
 - APPROVED: an approval, offer, or pricing. Parse EVERY option row. Known formats:
   (a) Grid: "Approval amount $X / Number of payments N / Repayment Daily" then rows "payment rate commission points" — each row is an option; buyRate = the 0-point row's rate; approvalAmount = X.
   (b) Table with columns per term: "PURCHASE PRICE | RTR | Origination fee % | Origination fee $ | UCC | Wire | NET FUNDING AMOUNT | DAILY PAYMENT | Term (business days) | Broker's fee % | Broker's fee $" — one option per column; termDays = business days; commissionPoints = broker's fee %.

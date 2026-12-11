@@ -1,4 +1,4 @@
-import type { FunderReply } from "@mca/ai";
+import { DECLINE_CATEGORY_LABEL, declineCategoryFor, type FunderReply } from "@mca/ai";
 import type { PrismaClient } from "@mca/db";
 
 /**
@@ -109,15 +109,23 @@ export function lenderPlaybook(
     for (const r of declined) {
       // One decline can carry several reasons ("low revenue; too many positions").
       for (const part of (r.declineReason ?? "").split(/;\s*/)) {
-        const k = reasonKey(part);
-        if (isNoReason(k)) continue;
+        const text = reasonKey(part);
+        if (isNoReason(text)) continue;
+        // Lenders word the same reason a dozen ways ("low rev", "REVENUE", "does not meet our
+        // minimum true revenue..."): count the kind of reason, and keep the words only for
+        // the ones that fit no kind.
+        const kind = declineCategoryFor(part);
+        if (kind === "NO_REASON_GIVEN") continue;
+        const k = kind === "OTHER" ? text : kind;
         if (!firstCasing.has(k))
           firstCasing.set(
             k,
-            part
-              .trim()
-              .replace(/_/g, " ")
-              .replace(/[.!\s]+$/g, ""),
+            kind === "OTHER"
+              ? part
+                  .trim()
+                  .replace(/_/g, " ")
+                  .replace(/[.!\s]+$/g, "")
+              : DECLINE_CATEGORY_LABEL[kind],
           );
         reasons.push(k);
       }
