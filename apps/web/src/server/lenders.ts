@@ -211,7 +211,7 @@ export function dealProfile(input: {
   state: string | null;
   naics: string | null;
   industry?: string | null;
-  /** The deal's stored bank scrub, when there is one. */
+  /** The deal's stored bank scrub (StatementAnalysis.scrub: the report sits under "report"). */
   scrub?: unknown;
 }): DealProfile {
   const grade =
@@ -232,7 +232,7 @@ export function dealProfile(input: {
     state: input.state,
     naics: input.naics,
     industry: input.industry ?? null,
-    weakSpots: weakSpots(input.scrub as ScrubReport | null | undefined),
+    weakSpots: weakSpots((input.scrub as { report?: ScrubReport } | null | undefined)?.report),
   };
 }
 

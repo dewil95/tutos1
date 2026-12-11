@@ -121,6 +121,62 @@ describe("deal profile for the lender ranking", () => {
     expect(dealProfile({ ...base, requestedAmount: 1 }).requestedAmount).toBeNull();
     expect(dealProfile({ ...base, requestedAmount: 25_000 }).requestedAmount).toBe(25_000);
   });
+
+  it("reads the deal's weak spots from the scrub as the scrub job stores it", () => {
+    const base = {
+      paperGrade: "C",
+      avgMonthlyTrueRevenue: 88_000,
+      startDate: null,
+      existingPositions: 2,
+      requestedAmount: null,
+      state: "MI",
+      naics: null,
+    };
+    const month = (m: string, negativeDays = 0) => ({
+      month: m,
+      accountLast4: "6331",
+      deposits: 100_000,
+      trueRevenue: 90_000,
+      depositCount: 70,
+      averageDailyBalance: 9_000,
+      endingBalance: 10_000,
+      nsfCount: 0,
+      negativeDays,
+      reconciliationGap: 0,
+      isComplete: true,
+    });
+    // StatementAnalysis.scrub: the report under "report", beside the per-file checks.
+    const stored = {
+      report: {
+        months: [month("2026-09"), month("2026-10"), month("2026-11", 4)],
+        flags: [
+          {
+            code: "NEW_FUNDING",
+            severity: "critical",
+            month: "2026-11",
+            message:
+              "Looks like new financing deposited in 2026-11: 11/06 Sample Finance 13,900.50.",
+          },
+        ],
+        missingMonths: [],
+        financing: [],
+        holdbackBurdenPct: 0.09,
+        monthlyFinancingPayments: 8_250,
+        latestMonth: "2026-11",
+      },
+      files: [],
+      sourceByMonth: {},
+    };
+    const profile = dealProfile({ ...base, scrub: stored });
+    expect(profile.weakSpots).toEqual([
+      { kind: "BAD_BALANCES", detail: "4 negative days in 2026-11" },
+      { kind: "NEW_FUNDING_MTD", detail: "new financing deposited in 2026-11" },
+    ]);
+    expect(matchBasis(profile).known).toContain("new financing deposited in 2026-11");
+    // No scrub yet, or one stored before the report existed: no weak spots, no error.
+    expect(dealProfile(base).weakSpots).toEqual([]);
+    expect(dealProfile({ ...base, scrub: { files: [] } }).weakSpots).toEqual([]);
+  });
 });
 
 describe("updated files to lenders that have the deal", () => {
