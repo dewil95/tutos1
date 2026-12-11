@@ -3,6 +3,7 @@ import {
   matchFunders,
   positionBucket,
   rankFunders,
+  revenueMinimum,
   type DealProfile,
   type FunderProgramRule,
 } from "./funderMatch";
@@ -241,5 +242,69 @@ describe("rankFunders", () => {
     const r = rankFunders({ ...second, paperGrade: null, avgMonthlyTrueRevenue: null }, programs);
     expect(r.find((x) => x.programId === "b-second")!.eligible).toBe(true);
     expect(r.every((x) => !x.failedRules.some((f) => /grade|revenue/.test(f)))).toBe(true);
+  });
+});
+
+describe("a revenue minimum that depends on the position", () => {
+  const lender: FunderProgramRule = {
+    programId: "biz",
+    funderName: "Lender",
+    programName: "Core",
+    paperGrades: [],
+    minMonthlyRevenue: 45_000,
+    minRevenueByPosition: { "1st": 100_000, "2nd": 50_000 },
+    minTimeInBusinessMonths: null,
+    minFico: null,
+    maxExistingPositions: 4,
+    positionAppetite: ["1st", "2nd", "3rd", "4th", "5th"],
+    preferredPositions: [],
+    minAdvance: null,
+    maxAdvance: null,
+    allowedStates: ["ALL"],
+    excludedStates: [],
+    excludedNaics: [],
+    excludedIndustries: [],
+    isActive: true,
+  };
+  const deal = (revenue: number | null, existingPositions: number): DealProfile => ({
+    paperGrade: null,
+    avgMonthlyTrueRevenue: revenue,
+    timeInBusinessMonths: null,
+    ficoEstimate: null,
+    existingPositions,
+    requestedAmount: null,
+    state: null,
+    naics: null,
+    industry: null,
+  });
+  const result = (revenue: number | null, positions: number) =>
+    matchFunders(deal(revenue, positions), [lender])[0]!;
+
+  it("asks for the first-position minimum when the merchant has no advance", () => {
+    expect(revenueMinimum(lender, "1st")).toBe(100_000);
+    expect(result(80_000, 0).failedRules).toEqual(["revenue below $100,000 for a 1st position"]);
+    expect(result(100_000, 0).eligible).toBe(true);
+  });
+
+  it("asks for the second-position minimum when the merchant has one advance", () => {
+    expect(result(80_000, 1).eligible).toBe(true);
+    expect(result(49_000, 1).failedRules).toEqual(["revenue below $50,000 for a 2nd position"]);
+  });
+
+  it("uses the general minimum on later positions", () => {
+    expect(revenueMinimum(lender, "3rd")).toBe(45_000);
+    expect(result(46_000, 2).eligible).toBe(true);
+    expect(result(40_000, 2).failedRules).toEqual(["revenue below $45,000"]);
+  });
+
+  it("does not judge revenue before it is known", () => {
+    expect(result(null, 0).eligible).toBe(true);
+  });
+
+  it("measures headroom against the minimum for that position", () => {
+    const reasons = (revenue: number, positions: number) =>
+      rankFunders(deal(revenue, positions), [lender])[0]!.reasons;
+    expect(reasons(110_000, 0)).not.toContain("revenue well above minimum");
+    expect(reasons(110_000, 1)).toContain("revenue well above minimum");
   });
 });

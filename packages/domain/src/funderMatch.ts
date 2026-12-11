@@ -7,6 +7,8 @@ export interface FunderProgramRule {
   programName: string;
   paperGrades: string[];
   minMonthlyRevenue: number | null;
+  /** A different revenue minimum for some positions, e.g. { "1st": 100000 }; others use minMonthlyRevenue. */
+  minRevenueByPosition?: Record<string, number>;
   minTimeInBusinessMonths: number | null;
   minFico: number | null;
   maxExistingPositions: number | null;
@@ -60,6 +62,14 @@ export interface FunderMatch {
 
 const ORDINALS = ["1st", "2nd", "3rd", "4th", "5th"];
 
+/** The monthly revenue a lender asks for on this position (some ask for more on a 1st or 2nd). */
+export function revenueMinimum(
+  p: Pick<FunderProgramRule, "minMonthlyRevenue" | "minRevenueByPosition">,
+  position: string,
+): number | null {
+  return p.minRevenueByPosition?.[position] ?? p.minMonthlyRevenue;
+}
+
 /**
  * Hard appetite filter. rankFunders() orders only the programs this returns as eligible and
  * explains why; it never re-admits a program that failed a hard rule.
@@ -70,14 +80,18 @@ export function matchFunders(deal: DealProfile, programs: FunderProgramRule[]): 
     .filter((p) => p.isActive)
     .map((p) => {
       const failed: string[] = [];
+      const minRevenue = revenueMinimum(p, nextPosition);
+      const forPosition = p.minRevenueByPosition?.[nextPosition] != null;
       if (deal.paperGrade && p.paperGrades.length && !p.paperGrades.includes(deal.paperGrade))
         failed.push(`grade ${deal.paperGrade} not in ${p.paperGrades.join("/")}`);
       if (
-        p.minMonthlyRevenue !== null &&
+        minRevenue !== null &&
         deal.avgMonthlyTrueRevenue !== null &&
-        deal.avgMonthlyTrueRevenue < p.minMonthlyRevenue
+        deal.avgMonthlyTrueRevenue < minRevenue
       )
-        failed.push(`revenue below $${p.minMonthlyRevenue.toLocaleString()}`);
+        failed.push(
+          `revenue below $${minRevenue.toLocaleString()}${forPosition ? ` for a ${nextPosition} position` : ""}`,
+        );
       if (
         p.minTimeInBusinessMonths !== null &&
         deal.timeInBusinessMonths !== null &&
@@ -174,8 +188,9 @@ export function rankFunders(
     const reasons: string[] = [];
     let score = 50;
 
-    if (p.minMonthlyRevenue && deal.avgMonthlyTrueRevenue !== null) {
-      const headroom = deal.avgMonthlyTrueRevenue / p.minMonthlyRevenue - 1;
+    const minRevenue = revenueMinimum(p, ORDINALS[nextPositionIndex]!);
+    if (minRevenue && deal.avgMonthlyTrueRevenue !== null) {
+      const headroom = deal.avgMonthlyTrueRevenue / minRevenue - 1;
       if (headroom >= 0) {
         score += Math.min(15, headroom * 15);
         if (headroom >= 0.5) reasons.push("revenue well above minimum");

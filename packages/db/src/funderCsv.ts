@@ -42,6 +42,14 @@ const list = (v: string | undefined, sep = /[;,]/) =>
     .map((s) => s.trim())
     .filter(Boolean);
 const num = (v: string | undefined) => (v && !Number.isNaN(Number(v)) ? Number(v) : null);
+/** "1st:100000;2nd:50000" as { "1st": 100000, "2nd": 50000 }; entries that are not a number are left out. */
+const byPosition = (v: string | undefined): Record<string, number> =>
+  Object.fromEntries(
+    list(v, /;/)
+      .map((pair) => pair.split(":").map((s) => s.trim()))
+      .filter(([pos, amount]) => pos && amount && Number(amount) > 0)
+      .map(([pos, amount]) => [pos, Number(amount)]),
+  );
 const emails = (v: string | undefined) => list(v, /[;,\s]+/).map((e) => e.toLowerCase());
 
 /** Free mailbox providers: a lender on one of these is matched by its exact address. */
@@ -91,6 +99,8 @@ export interface FunderSeed {
     portalUrl: string | null;
     paperGrades: string[];
     minMonthlyRevenue: number | null;
+    /** Revenue minimum for some positions, e.g. { "1st": 100000 }; others use minMonthlyRevenue. */
+    minRevenueByPosition: Record<string, number>;
     minTimeInBusinessMonths: number | null;
     minFico: number | null;
     maxExistingPositions: number | null;
@@ -142,6 +152,7 @@ export function funderSeedsFromCsv(text: string): FunderSeed[] {
         portalUrl: r.portal_url || null,
         paperGrades: list(r.paper_grades),
         minMonthlyRevenue: num(r.min_monthly_revenue),
+        minRevenueByPosition: byPosition(r.min_revenue_by_position),
         minTimeInBusinessMonths: num(r.min_time_in_business_months),
         minFico: num(r.min_fico),
         maxExistingPositions: num(r.max_existing_positions),

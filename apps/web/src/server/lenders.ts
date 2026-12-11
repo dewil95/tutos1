@@ -14,6 +14,16 @@ import { loadPlaybook, type LenderPlaybook } from "./playbook";
 
 export type FunderWithPrograms = Funder & { programs: FunderProgram[] };
 
+/** The stored per-position revenue minimums as numbers; anything else is ignored. */
+export function revenueByPosition(value: unknown): Record<string, number> {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return {};
+  return Object.fromEntries(
+    Object.entries(value as Record<string, unknown>)
+      .map(([pos, amount]) => [pos, Number(amount)] as const)
+      .filter(([, amount]) => Number.isFinite(amount) && amount > 0),
+  );
+}
+
 export function programRules(funders: FunderWithPrograms[]): FunderProgramRule[] {
   // Keyed by funder id: a lender with several programs is ranked by its best-fitting one.
   return funders.flatMap((f) =>
@@ -23,6 +33,7 @@ export function programRules(funders: FunderWithPrograms[]): FunderProgramRule[]
       programName: p?.name ?? "Core",
       paperGrades: asList(p?.paperGrades),
       minMonthlyRevenue: p?.minMonthlyRevenue ? Number(p.minMonthlyRevenue) : null,
+      minRevenueByPosition: revenueByPosition(p?.minRevenueByPosition),
       minTimeInBusinessMonths: p?.minTimeInBusinessMonths ?? null,
       minFico: p?.minFico ?? null,
       maxExistingPositions: p?.maxExistingPositions ?? null,
@@ -49,6 +60,8 @@ export function appetiteSummary(f: FunderWithPrograms): string {
   const parts: string[] = [];
   if (p.minMonthlyRevenue)
     parts.push(`min revenue $${Number(p.minMonthlyRevenue).toLocaleString()}`);
+  for (const [pos, amount] of Object.entries(revenueByPosition(p.minRevenueByPosition)))
+    parts.push(`$${amount.toLocaleString()} for a ${pos}`);
   const excluded = asList(p.excludedStates);
   if (excluded.length) parts.push(`not in ${excluded.join(", ")}`);
   const allowed = asList(p.allowedStates).filter((s) => s !== "ALL");
