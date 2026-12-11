@@ -1,4 +1,10 @@
 import type { FunderReply } from "../schemas/funderReply";
+import {
+  cleanReason,
+  declineCategoryFor,
+  isReasonLabel,
+  reasonsUnderHeading,
+} from "./declineReason";
 
 /**
  * Lender emails a rule can read without the model: templated receipts, templated declines
@@ -48,25 +54,8 @@ const DECLINE =
 const MARKETING =
   /\b(unsubscribe|view (this|it) in (your )?browser|email preferences|manage (your )?subscription|webinar|newsletter|promo(tion)?|special (offer|pricing) for (all|every)|we('re| are) (open and )?funding|what we('re| are) funding|happy (holidays|thanksgiving)|black friday|cyber monday|referral bonus|iso (partners|update)|broker (update|bulletin)|product launch|now live)\b/i;
 
-const REASON_RULES: [RegExp, FunderReply["declineCategory"]][] = [
-  [
-    /\b(low|minimum|insufficient|not enough|true) (monthly )?(revenue|deposits?|volume|sales)|revenue\b/i,
-    "LOW_REVENUE",
-  ],
-  [/\b(bad|low|negative|weak) (daily |average |avg )?balances?|balances?\b/i, "BAD_BALANCES"],
-  [/\b(declining|dropping|decreas\w+|drop in) (deposits|revenue|sales)/i, "DECLINING_DEPOSITS"],
-  [
-    /\b(too many|multiple|stack\w*|existing) (positions?|advances?)|positions?\b/i,
-    "TOO_MANY_POSITIONS",
-  ],
-  [/\b(new|recent) (funding|advance)|mtd\b/i, "NEW_FUNDING_MTD"],
-  [/\bindustr(y|ies)|restricted business|sic\b|naics\b/i, "INDUSTRY"],
-  [/\b(restricted|black ?list\w*|prohibited) state|\bstate\b/i, "STATE"],
-  [/\bdebt settlement|settlement company|relief\b/i, "DEBT_SETTLEMENT"],
-  [/\btime in business|tib\b|too new|months in business/i, "TIME_IN_BUSINESS"],
-];
-
-function reasonFrom(text: string, funder: string | null | undefined): string | null {
+/** The reason on the lead-in's own line ("declined due to low revenue"). */
+function sameLineReason(text: string, funder: string | null | undefined): string | null {
   const m =
     /(?:reason(?: for decline)?s?|due to|because(?: of)?|ineligible\s*[-:–]|declined\s*[-:–]|dq\s*[-:–]|pass\w*\s*[-:–])\s*[:\-–]?\s*([^\n.;]{3,160})/i.exec(
       text,
@@ -86,10 +75,15 @@ function reasonFrom(text: string, funder: string | null | undefined): string | n
   return reason;
 }
 
-function categoryFor(reason: string | null): FunderReply["declineCategory"] {
-  if (!reason) return "NO_REASON_GIVEN";
-  for (const [re, cat] of REASON_RULES) if (re.test(reason)) return cat;
-  return "OTHER";
+/** A templated decline's reasons: on the lead-in's line, or on lines of their own under it. */
+function reasonsFor(head: string, subject: string, funder: string | null | undefined): string[] {
+  for (const text of [head, subject]) {
+    const one = sameLineReason(text, funder);
+    if (one && !isReasonLabel(one)) return [cleanReason(one)];
+    const under = reasonsUnderHeading(text);
+    if (under.length) return under;
+  }
+  return [];
 }
 
 function base(
@@ -158,14 +152,14 @@ export function classifyReplyByRules(input: ReplyRuleInput): FunderReply | null 
   // Templated declines: the decision is in the subject or the first lines, no terms anywhere.
   if (DECLINE.test(subject) || DECLINE.test(head.slice(0, 400))) {
     if (hasTerms && !/\b(declin|ineligible|pass)/i.test(subject)) return null; // let the model weigh it
-    const reason =
-      reasonFrom(head, input.knownFunderName) ?? reasonFrom(subject, input.knownFunderName);
-    const category = categoryFor(reason);
+    const reasons = reasonsFor(head, subject, input.knownFunderName);
+    const reason = reasons.join("; ") || null;
+    const category = declineCategoryFor(reasons);
     return base(
       "DECLINED",
       reason ? `${who} declined${file}: ${reason}.` : `${who} declined${file}, no reason given.`,
       input,
-      { declineReasons: reason ? [reason] : [], declineCategory: category },
+      { declineReasons: reasons, declineCategory: category },
     );
   }
 

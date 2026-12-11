@@ -54,7 +54,13 @@ describe("funder CSV", () => {
     const loan23 = seeds.find((s) => s.name === "Loan23")!;
     expect(loan23.program.excludedStates).toEqual(["TX"]);
     const cashable = seeds.find((s) => s.name === "Cashable Funding")!;
-    expect(cashable.program.minMonthlyRevenue).toBe(20000); // the team's sheet (was 30000 from replies)
+    // The team's sheet said 20000; 25 declines through Dec 2026 state "$30k each month".
+    expect(cashable.program.minMonthlyRevenue).toBe(30000);
+    const amerifi = seeds.find((s) => s.name === "Amerifi Capital")!;
+    expect(amerifi.program.excludedStates).toEqual(["TX"]); // "not currently funding Texas files"
+    const g6 = seeds.find((s) => s.name === "G6 Advance")!;
+    expect(g6.program.positionAppetite).not.toContain("1st"); // "pass no mca"
+    expect(g6.program.positionAppetite).toContain("2nd");
     expect(mazal.program.positionAppetite).toContain("1st");
     expect(mazal.program.minRevenueByPosition).toEqual({});
     // BizFund asks for more revenue on a first or second position than on later ones.

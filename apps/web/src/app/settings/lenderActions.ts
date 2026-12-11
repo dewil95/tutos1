@@ -44,7 +44,7 @@ export async function rereadLenderReplies() {
     `/settings?${new URLSearchParams({
       lenders:
         `Re-read ${r.checked} lender replies: ${r.offersFound} missed offers found, ` +
-        `${r.copiesRemoved} copied offers removed, ${r.changed} changed in all.` +
+        `${r.copiesRemoved} copied offers removed, ${r.reasonsFixed} decline reasons corrected, ${r.changed} changed in all.` +
         (r.pictures
           ? ` ${r.pictures} with a picture in the email are being checked now; any offer found shows on its deal in a few minutes.`
           : ""),

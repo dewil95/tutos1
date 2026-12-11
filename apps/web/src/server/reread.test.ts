@@ -195,6 +195,13 @@ describe.runIf(await databaseReady())("re-reading lender replies already read", 
     await lender("One Line Lender", "DECLINED", [
       { key: "oneline", body: "$50k @ 26 weeks competing here\n--", was: read("FOLLOW_UP") },
     ]);
+    await lender("Heading Lender", "DECLINED", [
+      {
+        key: "heading",
+        body: "SAMPLE DINER LLC has been Declined due to the following reason(s):\n\nDecline: Too many negative days\n\n\nSincerely,\nHeading Lender",
+        was: { ...read("DECLINED"), declineReasons: ["the following reason(s):"] },
+      },
+    ]);
     await lender("Picture Lender", "SENT", [
       {
         key: "picture",
@@ -224,7 +231,13 @@ describe.runIf(await databaseReady())("re-reading lender replies already read", 
 
   it("finds missed offers and removes copied ones, without an AI call", async () => {
     const r = await rereadReplies(prisma, tenantId);
-    expect(r).toMatchObject({ checked: 6, changed: 3, offersFound: 2, copiesRemoved: 1 });
+    expect(r).toMatchObject({
+      checked: 7,
+      changed: 4,
+      offersFound: 2,
+      copiesRemoved: 1,
+      reasonsFixed: 1,
+    });
     expect(model.calls).toBe(0);
 
     // An approval notice with a document list is an offer: the submission is approved.
@@ -252,7 +265,20 @@ describe.runIf(await databaseReady())("re-reading lender replies already read", 
     // Nothing a second reading must not repeat.
     expect(await prisma.stipulation.count({ where: { dealId } })).toBe(0);
     const events = await prisma.dealEvent.findMany({ where: { dealId } });
-    expect(events.map((e) => e.type)).toEqual(["reply_reread", "reply_reread", "reply_reread"]);
+    expect(events.map((e) => e.type)).toEqual([
+      "reply_reread",
+      "reply_reread",
+      "reply_reread",
+      "reply_reread",
+    ]);
+
+    // A decline stored with the heading in place of the reason now holds the reason.
+    expect(await stored("heading")).toMatchObject({
+      intent: "DECLINED",
+      declineReasons: ["Too many negative days"],
+      declineCategory: "BAD_BALANCES",
+    });
+    expect((await submission("Heading Lender")).declineReason).toBe("Too many negative days");
   });
 
   it("changes nothing the second time", async () => {
