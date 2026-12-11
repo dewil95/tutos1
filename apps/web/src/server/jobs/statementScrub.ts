@@ -1,4 +1,5 @@
 import { runPositionDetection, type StatementExtraction } from "@mca/ai";
+import { compareStatementFiles, type StatementFile } from "@mca/connectors";
 import { asList, enqueueJob, type ClaimedJob, type Prisma, type PrismaClient } from "@mca/db";
 import { computeBankMetrics, gradePaper, scrubStatements, type ScrubRow } from "@mca/domain";
 import { llmClient } from "../ai";
@@ -11,7 +12,36 @@ export interface StatementScrubPayload {
 
 const MAX_MONTHS = 6;
 
+/** Each statement's account, latest month and file history, for comparing the files of a deal. */
+export function statementFiles(
+  docs: { id: string; extraction: unknown; fraudFlags: unknown }[],
+): StatementFile[] {
+  return docs.map((d) => {
+    const meta = (d.fraudFlags as { metadata?: FileHistory | null } | null)?.metadata;
+    const months = ((d.extraction as StatementExtraction | null)?.months ?? [])
+      .slice()
+      .sort((a, b) => a.month.localeCompare(b.month));
+    const last = months[months.length - 1];
+    return {
+      documentId: d.id,
+      account: last?.accountLast4 ?? null,
+      lastMonth: last?.month ?? null,
+      producer: meta?.producer ?? null,
+      creator: meta?.creator ?? null,
+      createdAt: meta?.createdAt ?? null,
+    };
+  });
+}
+
 /** Rows from every extracted statement on the deal: newest file wins a duplicated month. */
+/** What the file-history check stored for a statement (see inspectPdf). */
+interface FileHistory {
+  flags?: { code: string; message: string }[];
+  producer?: string | null;
+  creator?: string | null;
+  createdAt?: string | null;
+}
+
 export function collectRows(
   docs: { id: string; fileName: string; createdAt: Date; extraction: unknown }[],
 ): { rows: ScrubRow[]; sourceByMonth: Record<string, string> } {
@@ -84,9 +114,12 @@ export async function handleStatementScrub(prisma: PrismaClient, job: ClaimedJob
     existingPositions: positions?.data.activePositionCount ?? typedPositions,
   });
 
+  // The files side by side: a month made by another program than the rest, a file older
+  // than the month it reports on.
+  const sideBySide = compareStatementFiles(statementFiles(docs));
   const files = docs.map((d) => {
     const f = (d.fraudFlags ?? {}) as {
-      metadata?: { flags?: { code: string; message: string }[]; producer?: string | null };
+      metadata?: FileHistory | null;
       qa?: {
         findings?: { issue: string; severity: string; page: number | null; evidence: string }[];
         looksAuthentic?: boolean;
@@ -95,7 +128,7 @@ export async function handleStatementScrub(prisma: PrismaClient, job: ClaimedJob
     return {
       documentId: d.id,
       fileName: d.fileName,
-      metadataFlags: f.metadata?.flags ?? [],
+      metadataFlags: [...(f.metadata?.flags ?? []), ...(sideBySide[d.id] ?? [])],
       producer: f.metadata?.producer ?? null,
       visualFindings: f.qa?.findings ?? [],
       looksAuthentic: f.qa?.looksAuthentic ?? null,

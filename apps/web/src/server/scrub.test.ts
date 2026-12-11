@@ -1,7 +1,8 @@
 import { enqueueJob, getPrisma, purgeTenant, type PrismaClient } from "@mca/db";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { classifyExtraction, queueScrubWhenReady } from "./jobs/statementExtract";
-import { collectRows } from "./jobs/statementScrub";
+import { compareStatementFiles } from "@mca/connectors";
+import { collectRows, statementFiles } from "./jobs/statementScrub";
 import { typesThatFit } from "./jobs/runner";
 import { databaseReady } from "./testDb";
 
@@ -51,6 +52,35 @@ describe("collectRows", () => {
     ]);
     expect(rows[0]!.totalDeposits).toBe(45_000);
     expect(sourceByMonth["2026-08|1234"]).toBe("new");
+  });
+});
+
+describe("the statements of a deal side by side", () => {
+  it("takes each file’s account, latest month and history from what was stored", () => {
+    const stored = (id: string, m: string, producer: string, createdAt: string) => ({
+      ...doc(id, "2026-10-01", [month(m, "4397", 30_000)]),
+      fraudFlags: { metadata: { producer, creator: null, createdAt, flags: [] } },
+    });
+    const docs = [
+      stored("jul", "2026-07", "Bank Engine 1.300", "2026-08-01T10:00:00.000Z"),
+      stored("aug", "2026-08", "Bank Engine 1.301", "2026-09-01T10:00:00.000Z"),
+      stored("sep", "2026-09", "iLovePDF", "2026-10-01T10:00:00.000Z"),
+      // Read before file history was kept: compared as far as it can be.
+      { ...doc("oct", "2026-11-01", [month("2026-10", "4397", 30_000)]), fraudFlags: null },
+    ];
+    const files = statementFiles(docs);
+    expect(files[2]).toEqual({
+      documentId: "sep",
+      account: "4397",
+      lastMonth: "2026-09",
+      producer: "iLovePDF",
+      creator: null,
+      createdAt: "2026-10-01T10:00:00.000Z",
+    });
+    expect(files[3]).toMatchObject({ documentId: "oct", producer: null, createdAt: null });
+    const flags = compareStatementFiles(files.slice(0, 3));
+    expect(Object.keys(flags)).toEqual(["sep"]);
+    expect(flags.sep![0]!.code).toBe("MADE_DIFFERENTLY");
   });
 });
 
