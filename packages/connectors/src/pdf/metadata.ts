@@ -9,6 +9,10 @@ import { PDFArray, PDFDict, PDFDocument, PDFName } from "pdf-lib";
  * The checks were calibrated on real statements from a dozen banks: none of the bank-produced
  * files trips any of them (a linearized file's two cross-reference sections are not a second
  * save; a bank's own imaging system produces picture-only pages with a producer of its own).
+ *
+ * Checked again on 538 files from about a hundred deals: a statement that names no program yet
+ * carries Adobe's save stamp turned up in two deals only, and other merchants' statements from
+ * the same bank system carry neither a program name nor a stamp.
  */
 
 export type PdfFlagCode =
@@ -16,6 +20,7 @@ export type PdfFlagCode =
   | "CONVERTED"
   | "PRINTED_COPY"
   | "SAVED_AGAIN"
+  | "RESAVED_UNNAMED"
   | "TYPED_OVER"
   | "NO_FILE_HISTORY"
   | "MODIFIED_AFTER_CREATION"
@@ -67,6 +72,13 @@ function readable(value: string | null): string | null {
   // A program name is plain text; a trademark sign or two aside, anything else is noise.
   const odd = [...v].filter((c) => c < " " || c > "~").length;
   return odd / v.length > 0.15 ? null : v;
+}
+
+/** The stamp Adobe's software leaves in a file it saves, with the day of that save if it is there. */
+function adobeStamp(raw: string): { savedAt: string | null } | null {
+  if (!/x:xmptk="Adobe XMP Core/.test(raw)) return null;
+  const day = raw.match(/<xmp:(?:ModifyDate|MetadataDate|CreateDate)>(\d{4}-\d\d-\d\d)/);
+  return { savedAt: day?.[1] ?? null };
 }
 
 /** Program names written in the file's XMP packet (kept even when the Info entries are cleaned). */
@@ -187,6 +199,17 @@ export async function inspectPdf(data: Buffer): Promise<PdfInspection> {
     });
   }
   const imageOnly = pages.length > 0 && textPages === 0;
+
+  // A bank's system either names itself or leaves no trace at all. A file that names no program
+  // but carries the stamp Adobe's software writes when it saves was opened and saved by a person.
+  const stamp = adobeStamp(raw);
+  if (!encrypted && programs.length === 0 && !imageOnly && stamp) {
+    const on = stamp.savedAt ?? created?.toISOString().slice(0, 10) ?? null;
+    flags.push({
+      code: "RESAVED_UNNAMED",
+      message: `Saved with Adobe software${on ? ` on ${on}` : ""} and names no program that made it: a copy someone opened and saved again, not the file as the bank issued it. Ask for the PDF downloaded from the bank.`,
+    });
+  }
   if (imageOnly && !encrypted && ((!producer && !creator) || named(SCAN_APPS))) {
     flags.push({
       code: "NO_FILE_HISTORY",
