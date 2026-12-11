@@ -1,4 +1,5 @@
 import type { PaperGrade } from "./qualification";
+import { WEAK_SPOT_LABEL, type WeakSpot } from "./weakSpots";
 
 /** Structural mirror of the FunderProgram row (docs/funder-appetite-matrix.csv). */
 export interface FunderProgramRule {
@@ -38,6 +39,8 @@ export interface DealProfile {
   naics: string | null;
   /** The merchant's industry as typed or read from the application. */
   industry: string | null;
+  /** What the bank scrub saw that lenders decline on (balances, recent funding, debt, falling revenue). */
+  weakSpots?: WeakSpot[];
 }
 
 /** Whether a lender's restricted industry (a word or two) describes this merchant's industry. */
@@ -151,7 +154,12 @@ export interface LenderHistory {
   /** Files sent more than a week ago, and how many of those the lender never answered. */
   settled?: number;
   silent?: number;
+  /** How many files this lender declined for each kind of reason ("BAD_BALANCES": 12). */
+  declinedFor?: Record<string, number>;
 }
+
+/** A lender has to have passed for a reason this often before it counts against a deal. */
+const HABIT = 3;
 
 /** Files are compared by how many advances the merchant already has: 0, 1, 2, or 3 and more. */
 export function positionBucket(positions: number): string {
@@ -254,6 +262,17 @@ export function rankFunders(
           score += 4;
         }
       }
+    }
+
+    // The deal's weak spots against what this lender has said no to, in its own words.
+    for (const spot of deal.weakSpots ?? []) {
+      const times = h?.declinedFor?.[spot.kind] ?? 0;
+      if (times < HABIT) continue;
+      // Weighed by how much of what the lender answered ended that way, so a lender that sees
+      // many files is not marked down for its volume: 6 points at the least, 18 at the most.
+      const answered = Math.max(times, (h?.approved ?? 0) + (h?.declined ?? 0));
+      score -= Math.min(18, 6 + (40 * times) / answered);
+      reasons.push(`declined ${times} files for ${WEAK_SPOT_LABEL[spot.kind]}; ${spot.detail}`);
     }
 
     if (!m.eligible) {

@@ -394,6 +394,18 @@ describe.runIf(await databaseReady())("learn from a past mailbox", () => {
       approved: 1,
       maxPositionsApproved: 2,
     });
+
+    // What a lender said no to is counted by kind, once per file however it was worded.
+    const two = subs.find((s) => s.funder.name === "Lender Two")!;
+    await prisma.submission.update({
+      where: { id: two.id },
+      data: { status: "DECLINED", declineReason: "pass rev; low balances in November; BALANCES" },
+    });
+    const after = await lenderHistory(prisma, tenantId, null);
+    expect(after[funderIds["Lender Two"]!]).toMatchObject({
+      declined: 1,
+      declinedFor: { LOW_REVENUE: 1, BAD_BALANCES: 1 },
+    });
   });
 });
 

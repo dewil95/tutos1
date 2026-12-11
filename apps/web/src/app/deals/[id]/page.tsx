@@ -251,6 +251,7 @@ export default async function DealPage({
     state: deal.merchant.state,
     naics: deal.merchant.naics,
     industry: deal.merchant.industry,
+    scrub: analysis?.scrub,
   });
   const history = await lenderHistory(
     prisma,
