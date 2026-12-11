@@ -1,9 +1,15 @@
-import { classifyReplyByRules, runFunderReplyParsing, type FunderReply } from "@mca/ai";
+import {
+  classifyReplyByRules,
+  runFunderReplyParsing,
+  type FunderReply,
+  type OfferOption,
+} from "@mca/ai";
 import { imagesToPdf } from "@mca/connectors";
 import type { ClaimedJob, DealStage, Prisma, PrismaClient, SubmissionStatus } from "@mca/db";
 import { llmClient } from "../ai";
 import { tenantMailbox } from "../google";
 import { PermanentJobError } from "./errors";
+import { loggedActivityIds } from "../replies";
 
 export interface ParseReplyPayload {
   activityId: string;
@@ -122,6 +128,29 @@ async function replyAttachments(
 }
 
 /**
+ * The offer this lender last gave on this file, from the replies already read: lets the model
+ * complete a short change such as "50 days max" or "would do 3".
+ */
+async function previousOffer(
+  prisma: PrismaClient,
+  rawStatusLog: unknown,
+  before: Date,
+): Promise<OfferOption[] | null> {
+  const ids = loggedActivityIds(rawStatusLog);
+  if (ids.length === 0) return null;
+  const earlier = await prisma.activity.findMany({
+    where: { id: { in: ids }, occurredAt: { lt: before } },
+    orderBy: { occurredAt: "desc" },
+    select: { aiSummary: true },
+  });
+  for (const a of earlier) {
+    const offers = (a.aiSummary as FunderReply | null)?.offers;
+    if (offers?.length) return offers;
+  }
+  return null;
+}
+
+/**
  * Runs A8 (Gemini Flash by default) on one lender email and applies the result. Offer numbers
  * are stored on the activity for a human to confirm on the deal page; they do not become Offer
  * rows automatically.
@@ -155,6 +184,7 @@ export async function handleParseReply(prisma: PrismaClient, job: ClaimedJob): P
         from: activity.fromAddress ?? "",
         body: activity.body ?? "",
         attachments: await replyAttachments(prisma, activity),
+        previousOffer: await previousOffer(prisma, sub.rawStatusLog, activity.occurredAt),
         knownFunderName: sub.funder.name,
         tenantId: activity.tenantId,
         dealId: sub.dealId,

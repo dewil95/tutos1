@@ -83,6 +83,7 @@ export function parseGmailMessage(m: GmailMessage): InboundEmail {
   let plain = "";
   let html = "";
   const attachments: InboundAttachmentRef[] = [];
+  const inlineImages: InboundAttachmentRef[] = [];
   const walk = (p: GmailPart | undefined) => {
     if (!p) return;
     const inline =
@@ -91,6 +92,13 @@ export function parseGmailMessage(m: GmailMessage): InboundEmail {
       attachments.push({
         fileName: p.filename,
         mimeType: p.mimeType ?? "application/octet-stream",
+        sizeBytes: p.body.size ?? 0,
+        attachmentId: p.body.attachmentId,
+      });
+    } else if (inline && p.body?.attachmentId && /^image\//i.test(p.mimeType ?? "")) {
+      inlineImages.push({
+        fileName: p.filename || `picture-${inlineImages.length + 1}.${p.mimeType!.split("/")[1]}`,
+        mimeType: p.mimeType!,
         sizeBytes: p.body.size ?? 0,
         attachmentId: p.body.attachmentId,
       });
@@ -111,6 +119,7 @@ export function parseGmailMessage(m: GmailMessage): InboundEmail {
     text: bestText(plain, html),
     receivedAt: new Date(Number(m.internalDate ?? Date.now())),
     attachments,
+    inlineImages,
   };
 }
 

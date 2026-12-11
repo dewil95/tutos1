@@ -17,11 +17,13 @@ export interface ReplyRuleInput {
 /** The newest message only: everything under a quoted-history marker is dropped. */
 export function newestPart(body: string): string {
   const markers = [
-    /\n\s*On .{3,120} wrote:\s*\n/i,
+    // "On <date> <name> <address>" often wraps, leaving "wrote:" on the next line.
+    /\n\s*On [^\n]{3,160}(?:\n[^\n]{0,100})?\s*wrote:/i,
     /\n\s*From:\s.{0,200}\n/i,
     /\n-{2,}\s*Original Message\s*-{2,}/i,
-    /\n\s*El .{3,120} escribi/i,
+    /\n\s*El [^\n]{3,160}(?:\n[^\n]{0,100})?\s*escribi/i,
     /\n\s*Sent from my /i,
+    /\n>/,
   ];
   let cut = body.length;
   for (const m of markers) {

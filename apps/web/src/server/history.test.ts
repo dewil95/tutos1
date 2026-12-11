@@ -43,7 +43,7 @@ vi.mock("./google", async (orig) => ({
 
 const { positionsFromSubmissionBody } = await import("./submissions");
 const { handleHistoryImport, historyQuery } = await import("./jobs/historyImport");
-const { handleInboxSync } = await import("./jobs/inboxSync");
+const { handleInboxSync, isPastedPicture } = await import("./jobs/inboxSync");
 const { handleParseReply } = await import("./jobs/parseReply");
 const { lenderHistory } = await import("./lenders");
 const { lenderPlaybook, loadPlaybook, median, shoppingHabits } = await import("./playbook");
@@ -536,5 +536,22 @@ describe.runIf(await databaseReady())("BCC blasts and forwarded re-shops", () =>
     expect(rows.get("Blast Lender")!.sentAt!.toISOString()).toBe("2026-10-01T12:00:00.000Z");
     expect(rows.get("Forward Lender")!.sentAt!.toISOString()).toBe("2026-10-02T10:00:00.000Z");
     expect(await prisma.deal.count({ where: { tenantId } })).toBe(1);
+  });
+});
+
+describe("pictures pasted into a lender email", () => {
+  it("keeps a pasted approval and leaves logos and small pictures out", () => {
+    const picture = (fileName: string, sizeBytes: number, mimeType = "image/png") => ({
+      fileName,
+      mimeType,
+      sizeBytes,
+    });
+    // Outlook names every pasted picture image001.png: kept when it is big enough to be a grid.
+    expect(isPastedPicture(picture("image001.png", 180_000))).toBe(true);
+    expect(isPastedPicture(picture("picture-1.jpeg", 90_000, "image/jpeg"))).toBe(true);
+    expect(isPastedPicture(picture("image001.png", 9_000))).toBe(false);
+    expect(isPastedPicture(picture("lender-logo.png", 180_000))).toBe(false);
+    expect(isPastedPicture(picture("signature.jpg", 180_000, "image/jpeg"))).toBe(false);
+    expect(isPastedPicture(picture("animation.gif", 180_000, "image/gif"))).toBe(false);
   });
 });

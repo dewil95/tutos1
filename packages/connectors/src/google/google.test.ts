@@ -206,6 +206,8 @@ describe("GmailProvider", () => {
       },
     });
     expect(m.attachments.map((a) => a.fileName)).toEqual(["offer.pdf"]);
+    // Pictures inside the body are listed apart: lender mail keeps a pasted approval.
+    expect(m.inlineImages?.map((a) => a.fileName)).toEqual(["mazal-logo.jpg", "image001.png"]);
   });
 
   it("reads the HTML when the plain text only points to it (portal offers)", () => {
