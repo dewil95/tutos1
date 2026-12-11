@@ -17,7 +17,8 @@ import { AiModelsSection } from "./AiModelsSection";
 import { TelegramSection } from "./TelegramSection";
 import { serverStatus } from "@/server/serverUsage";
 import { revokeApiKey } from "./apiKeyActions";
-import { updateLendersFromRoster } from "./lenderActions";
+import { SubmitButton } from "../SubmitButton";
+import { rereadLenderReplies, updateLendersFromRoster } from "./lenderActions";
 import { appetiteSummary } from "@/server/lenders";
 
 export const dynamic = "force-dynamic";
@@ -297,6 +298,20 @@ export default async function SettingsPage({
           <form action={updateLendersFromRoster}>
             <button type="submit">Update lenders from the roster</button>
           </form>
+        ) : null}
+        {isAdmin ? (
+          <>
+            <p className="small muted">
+              Replies read before a reading fix keep their old result. This goes over all of them
+              with today&apos;s rules: it finds offers that were missed and removes offers that were
+              only a copy of an earlier email. It sends nothing.
+            </p>
+            <form action={rereadLenderReplies}>
+              <SubmitButton busy="Re-reading…" className="">
+                Re-read lender replies
+              </SubmitButton>
+            </form>
+          </>
         ) : null}
       </section>
 

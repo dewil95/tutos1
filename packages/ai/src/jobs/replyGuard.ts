@@ -213,12 +213,17 @@ export function guardReply(
 
   if (!changes.length) return { reply, changes };
   const first = offers[0];
+  // An offer the rules found gets said in the one-line summary shown on the deal.
+  const byRule = changes.some((c) => c.endsWith("read by rule"));
   return {
     changes,
     reply: {
       ...reply,
       intent,
       offers,
+      summary: byRule
+        ? `Offer: ${describeOffer([first!])}. ${reply.summary}`.slice(0, 300)
+        : reply.summary,
       offerBaseline: offers.length
         ? {
             ...reply.offerBaseline,
