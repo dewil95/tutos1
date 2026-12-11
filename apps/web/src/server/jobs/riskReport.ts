@@ -110,6 +110,7 @@ export async function handleRiskReport(prisma: PrismaClient, job: ClaimedJob): P
       state: deal.merchant.state,
       naics: deal.merchant.naics,
       industry: deal.merchant.industry,
+      scrub: analysis.scrub,
     }),
   });
   const lenders = ranked

@@ -1,13 +1,16 @@
+import { declineCategoryFor } from "@mca/ai";
 import { buildRecipients } from "@mca/connectors";
 import { MIN_REQUESTED_AMOUNT } from "./applicationData";
 import { asList, type Funder, type FunderProgram, type PrismaClient, type Tenant } from "@mca/db";
 import {
   positionBucket,
   rankFunders,
+  weakSpots,
   type DealProfile,
   type FunderProgramRule,
   type LenderHistory,
   type PaperGrade,
+  type ScrubReport,
 } from "@mca/domain";
 
 import { loadPlaybook, type LenderPlaybook } from "./playbook";
@@ -87,6 +90,7 @@ export async function lenderHistory(
       funderId: true,
       status: true,
       sentAt: true,
+      declineReason: true,
       deal: { select: { paperGrade: true, submissionPositions: true } },
     },
   });
@@ -103,6 +107,7 @@ export async function lenderHistory(
       approvedLike: 0,
       settled: 0,
       silent: 0,
+      declinedFor: {},
     });
     h.submitted++;
     const onFile = Array.isArray(r.deal.submissionPositions)
@@ -125,7 +130,14 @@ export async function lenderHistory(
       const n = Array.isArray(r.deal.submissionPositions) ? r.deal.submissionPositions.length : 0;
       h.maxPositionsApproved = Math.max(h.maxPositionsApproved ?? 0, n);
     }
-    if (r.status === "DECLINED") h.declined++;
+    if (r.status === "DECLINED") {
+      h.declined++;
+      // One decline can name several reasons; each kind counts once for the file.
+      const kinds = new Set(
+        (r.declineReason ?? "").split(/;\s*/).map((p) => declineCategoryFor(p)),
+      );
+      for (const k of kinds) h.declinedFor![k] = (h.declinedFor![k] ?? 0) + 1;
+    }
     if (grade && r.deal.paperGrade === grade) {
       h.submittedSameGrade!++;
       if (r.status === "APPROVED") h.approvedSameGrade!++;
@@ -199,6 +211,8 @@ export function dealProfile(input: {
   state: string | null;
   naics: string | null;
   industry?: string | null;
+  /** The deal's stored bank scrub, when there is one. */
+  scrub?: unknown;
 }): DealProfile {
   const grade =
     input.paperGrade && /^[ABCD]$/.test(input.paperGrade) ? (input.paperGrade as PaperGrade) : null;
@@ -218,6 +232,7 @@ export function dealProfile(input: {
     state: input.state,
     naics: input.naics,
     industry: input.industry ?? null,
+    weakSpots: weakSpots(input.scrub as ScrubReport | null | undefined),
   };
 }
 
@@ -241,6 +256,7 @@ export function matchBasis(p: DealProfile): { known: string[]; missing: string[]
   else missing.push("state");
   if (p.industry) known.push(p.industry.toLowerCase());
   else missing.push("industry");
+  for (const spot of p.weakSpots ?? []) known.push(spot.detail);
   if (p.timeInBusinessMonths !== null)
     known.push(
       p.timeInBusinessMonths >= 24
