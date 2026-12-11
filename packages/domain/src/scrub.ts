@@ -94,6 +94,8 @@ const PER_MONTH: Record<ScrubDebit["frequency"], number> = {
 const FUNDING_WORDS =
   /\b(fund(ing|ed)?|capital|advance|lending|lender|loan|mca|financ(e|ial|ing))\b/i;
 
+/** A balance gap this small is most often a service charge listed apart, not a missing page. */
+const SMALL_GAP = 100;
 const money = (n: number) => `$${Math.round(n).toLocaleString("en-US")}`;
 const pct = (n: number) => `${Math.round(n * 100)}%`;
 
@@ -178,7 +180,12 @@ export function scrubStatements(rowsIn: ScrubRow[], opts: { asOf?: Date } = {}):
           code: "BALANCE_MISMATCH",
           severity: gap > 500 ? "critical" : "warning",
           month: r.month,
-          message: `${label}: beginning + deposits − withdrawals is off from the ending balance by ${money(gap)}. Missing pages or edited figures.`,
+          // A small gap is most often a service charge or interest the bank prints on its own
+          // summary line, apart from the debits and credits totals.
+          message:
+            gap <= SMALL_GAP
+              ? `${label}: beginning + deposits − withdrawals is off from the ending balance by ${money(gap)}. Usually a service charge or interest the bank lists on its own line: compare with the statement's summary.`
+              : `${label}: beginning + deposits − withdrawals is off from the ending balance by ${money(gap)}. Missing pages or edited figures.`,
         });
       }
       if (!r.isComplete) {

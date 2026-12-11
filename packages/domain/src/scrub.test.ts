@@ -62,6 +62,17 @@ describe("scrubStatements", () => {
     expect(r.flags[0]!.severity).toBe("critical");
   });
 
+  it("says a small gap is usually a service charge listed apart, not missing pages", () => {
+    const rows = clean();
+    const last = rows.length - 1;
+    // The bank took a 41.20 service charge that is not in its "Checks/Debits" total.
+    rows[last] = { ...rows[last]!, endingBalance: rows[last]!.endingBalance - 41.2 };
+    const flag = scrubStatements(rows).flags.find((f) => f.code === "BALANCE_MISMATCH")!;
+    expect(flag.severity).toBe("warning");
+    expect(flag.message).toContain("service charge");
+    expect(flag.message).not.toContain("edited figures");
+  });
+
   it("reports missing and duplicate months", () => {
     const rows = clean().filter((x) => x.month !== "2026-06");
     rows.push(row("2026-08"));
