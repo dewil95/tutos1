@@ -173,6 +173,22 @@ describe("deal profile for the lender ranking", () => {
       { kind: "NEW_FUNDING_MTD", detail: "new financing deposited in 2026-11" },
     ]);
     expect(matchBasis(profile).known).toContain("new financing deposited in 2026-11");
+    // The same deal in the bands lenders' answers are compared on.
+    expect(profile.facts).toEqual({
+      positions: "2",
+      grade: "C",
+      revenue: "60-120k",
+      negativeDays: "3+",
+      holdback: "<20%",
+    });
+    expect(
+      dealProfile({ ...base, scrub: stored, metrics: { nsfPer90Days: 22, revenueTrend: -0.2 } })
+        .facts,
+    ).toMatchObject({ nsf: "heavy", trend: "falling" });
+    expect(dealProfile({ ...base, avgMonthlyTrueRevenue: null }).facts).toEqual({
+      positions: "2",
+      grade: "C",
+    });
     // No scrub yet, or one stored before the report existed: no weak spots, no error.
     expect(dealProfile(base).weakSpots).toEqual([]);
     expect(dealProfile({ ...base, scrub: { files: [] } }).weakSpots).toEqual([]);

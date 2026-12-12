@@ -25,7 +25,8 @@ export interface StoredRiskReport {
   grade: string;
   risk: RiskScore;
   advance: AdvanceEstimate | null;
-  lenders: { name: string; score: number; reasons: string[] }[];
+  /** basis "record": score is the chance of an offer in percent; otherwise the sheet fit. */
+  lenders: { name: string; basis?: "record" | "sheet"; score: number; reasons: string[] }[];
   integrityIssues: string[];
   narrative: RiskNarrative;
   pdfDocumentId: string | null;
@@ -96,27 +97,29 @@ export async function handleRiskReport(prisma: PrismaClient, job: ClaimedJob): P
     where: { deal: { merchantId: deal.merchantId }, status: { not: "WITHDRAWN" } },
     select: { funderId: true },
   });
+  const profile = dealProfile({
+    paperGrade: grade,
+    avgMonthlyTrueRevenue: metrics.avgMonthlyTrueRevenue,
+    startDate: deal.merchant.startDate,
+    existingPositions: deal.positions.length,
+    requestedAmount: deal.requestedAmount ? Number(deal.requestedAmount) : null,
+    state: deal.merchant.state,
+    naics: deal.merchant.naics,
+    industry: deal.merchant.industry,
+    scrub: analysis.scrub,
+    metrics: analysis.metrics,
+  });
   const ranked = lenderRows({
     funders,
     tenant: deal.tenant,
-    history: await lenderHistory(prisma, deal.tenantId, grade),
+    history: await lenderHistory(prisma, deal.tenantId, profile.facts, deal.id),
     alreadySubmitted: new Set(submitted.map((s) => s.funderId)),
-    profile: dealProfile({
-      paperGrade: grade,
-      avgMonthlyTrueRevenue: metrics.avgMonthlyTrueRevenue,
-      startDate: deal.merchant.startDate,
-      existingPositions: deal.positions.length,
-      requestedAmount: deal.requestedAmount ? Number(deal.requestedAmount) : null,
-      state: deal.merchant.state,
-      naics: deal.merchant.naics,
-      industry: deal.merchant.industry,
-      scrub: analysis.scrub,
-    }),
+    profile,
   });
   const lenders = ranked
     .filter((r) => r.eligible && !r.already && !r.problem)
     .slice(0, 5)
-    .map((r) => ({ name: r.funder.name, score: r.score, reasons: r.reasons }));
+    .map((r) => ({ name: r.funder.name, basis: r.basis, score: r.score, reasons: r.reasons }));
 
   // Facts for the model: business facts only, never SSN/DOB/EIN or owner names.
   const facts = {
@@ -265,7 +268,7 @@ async function savePdf(
           r.narrative.lenderStrategy,
           ...r.lenders.map(
             (l) =>
-              `- ${l.name} (fit ${l.score})${l.reasons.length ? `: ${l.reasons.join(", ")}` : ""}`,
+              `- ${l.name} (${l.basis === "record" ? `about ${l.score}% chance of an offer, from its record` : `fit ${l.score}`})${l.reasons.length ? `: ${l.reasons.join(", ")}` : ""}`,
           ),
         ],
       },

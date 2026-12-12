@@ -252,13 +252,9 @@ export default async function DealPage({
     naics: deal.merchant.naics,
     industry: deal.merchant.industry,
     scrub: analysis?.scrub,
+    metrics: analysis?.metrics,
   });
-  const history = await lenderHistory(
-    prisma,
-    user.tenantId,
-    deal.paperGrade,
-    profile.existingPositions,
-  );
+  const history = await lenderHistory(prisma, user.tenantId, profile.facts, id);
   const insights = await lenderInsights(prisma, user.tenantId);
   const basis = matchBasis(profile);
   const rows = lenderRows({

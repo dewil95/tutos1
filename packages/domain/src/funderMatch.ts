@@ -1,5 +1,18 @@
 import type { PaperGrade } from "./qualification";
+import {
+  FACT_KEYS,
+  factLabel,
+  factPull,
+  marketRecord,
+  offerChance,
+  type DealFacts,
+  type FactKey,
+  type OfferRecord,
+  type Tally,
+} from "./offerChance";
 import { WEAK_SPOT_LABEL, type WeakSpot } from "./weakSpots";
+
+export { positionBucket } from "./offerChance";
 
 /** Structural mirror of the FunderProgram row (docs/funder-appetite-matrix.csv). */
 export interface FunderProgramRule {
@@ -41,6 +54,8 @@ export interface DealProfile {
   industry: string | null;
   /** What the bank scrub saw that lenders decline on (balances, recent funding, debt, falling revenue). */
   weakSpots?: WeakSpot[];
+  /** The deal in bands, for comparing it with files lenders have already answered. */
+  facts?: DealFacts;
 }
 
 /** Whether a lender's restricted industry (a word or two) describes this merchant's industry. */
@@ -61,6 +76,8 @@ export interface FunderMatch {
   programName: string;
   eligible: boolean;
   failedRules: string[];
+  /** Sheet limits this deal is outside of that the lender's own approvals have gone past. */
+  waivedRules: string[];
 }
 
 const ORDINALS = ["1st", "2nd", "3rd", "4th", "5th"];
@@ -73,28 +90,49 @@ export function revenueMinimum(
   return p.minRevenueByPosition?.[position] ?? p.minMonthlyRevenue;
 }
 
+const usd = (n: number) => `$${Math.round(n).toLocaleString("en-US")}`;
+
 /**
- * Hard appetite filter. rankFunders() orders only the programs this returns as eligible and
- * explains why; it never re-admits a program that failed a hard rule.
+ * The lender sheet's rules. State, industry, time in business, credit score, a minimum advance
+ * and a revenue minimum set for one position always rule a lender out. The general revenue
+ * minimum, the positions it takes and its largest advance stop ruling it out once the lender
+ * itself has approved a file past that limit: of 287 past approvals, 103 came from lenders the
+ * sheet ruled out. The paper grade is Ascend's own measure and rules nobody out (lenders the
+ * sheet excluded on grade approved 29% of those files; the average is 19%).
  */
-export function matchFunders(deal: DealProfile, programs: FunderProgramRule[]): FunderMatch[] {
+export function matchFunders(
+  deal: DealProfile,
+  programs: FunderProgramRule[],
+  history: Record<string, LenderHistory> = {},
+): FunderMatch[] {
   const nextPosition = ORDINALS[Math.min(deal.existingPositions, ORDINALS.length - 1)]!;
   return programs
     .filter((p) => p.isActive)
     .map((p) => {
       const failed: string[] = [];
+      const waived: string[] = [];
+      const h = history[p.programId];
       const minRevenue = revenueMinimum(p, nextPosition);
       const forPosition = p.minRevenueByPosition?.[nextPosition] != null;
-      if (deal.paperGrade && p.paperGrades.length && !p.paperGrades.includes(deal.paperGrade))
-        failed.push(`grade ${deal.paperGrade} not in ${p.paperGrades.join("/")}`);
       if (
         minRevenue !== null &&
         deal.avgMonthlyTrueRevenue !== null &&
         deal.avgMonthlyTrueRevenue < minRevenue
-      )
-        failed.push(
-          `revenue below $${minRevenue.toLocaleString()}${forPosition ? ` for a ${nextPosition} position` : ""}`,
-        );
+      ) {
+        const lowest = h?.minRevenueApproved;
+        // Close to the lowest revenue it has approved, and not under half of what it asks for.
+        if (
+          !forPosition &&
+          lowest != null &&
+          deal.avgMonthlyTrueRevenue >= 0.9 * lowest &&
+          deal.avgMonthlyTrueRevenue >= 0.5 * minRevenue
+        )
+          waived.push(`sheet minimum ${usd(minRevenue)}, but it approved a file at ${usd(lowest)}`);
+        else
+          failed.push(
+            `revenue below $${minRevenue.toLocaleString()}${forPosition ? ` for a ${nextPosition} position` : ""}`,
+          );
+      }
       if (
         p.minTimeInBusinessMonths !== null &&
         deal.timeInBusinessMonths !== null &&
@@ -103,15 +141,31 @@ export function matchFunders(deal: DealProfile, programs: FunderProgramRule[]): 
         failed.push(`TIB below ${p.minTimeInBusinessMonths} months`);
       if (p.minFico !== null && deal.ficoEstimate !== null && deal.ficoEstimate < p.minFico)
         failed.push(`FICO below ${p.minFico}`);
-      if (p.maxExistingPositions !== null && deal.existingPositions > p.maxExistingPositions)
-        failed.push(`more than ${p.maxExistingPositions} existing positions`);
-      if (p.positionAppetite.length && !p.positionAppetite.includes(nextPosition))
-        failed.push(`does not fund ${nextPosition} position`);
+      const tooMany =
+        p.maxExistingPositions !== null && deal.existingPositions > p.maxExistingPositions
+          ? `more than ${p.maxExistingPositions} existing positions`
+          : p.positionAppetite.length && !p.positionAppetite.includes(nextPosition)
+            ? `does not fund ${nextPosition} position`
+            : null;
+      if (tooMany) {
+        const most = h?.maxPositionsApproved;
+        if (most != null && deal.existingPositions <= most)
+          waived.push(
+            `sheet says ${tooMany.replace("does not fund", "no")}, but it approved a file with ${most} position${most === 1 ? "" : "s"}`,
+          );
+        else failed.push(tooMany);
+      }
       if (deal.requestedAmount !== null) {
         if (p.minAdvance !== null && deal.requestedAmount < p.minAdvance)
           failed.push(`requested below min advance $${p.minAdvance.toLocaleString()}`);
-        if (p.maxAdvance !== null && deal.requestedAmount > p.maxAdvance)
-          failed.push(`requested above max advance $${p.maxAdvance.toLocaleString()}`);
+        if (p.maxAdvance !== null && deal.requestedAmount > p.maxAdvance) {
+          const most = h?.maxRequestApproved;
+          if (most != null && deal.requestedAmount <= most)
+            waived.push(
+              `sheet maximum ${usd(p.maxAdvance)}, but it approved a file asking ${usd(most)}`,
+            );
+          else failed.push(`requested above max advance $${p.maxAdvance.toLocaleString()}`);
+        }
       }
       if (deal.state) {
         const st = deal.state.toUpperCase();
@@ -134,6 +188,7 @@ export function matchFunders(deal: DealProfile, programs: FunderProgramRule[]): 
         programName: p.programName,
         eligible: failed.length === 0,
         failedRules: failed,
+        waivedRules: waived,
       };
     });
 }
@@ -143,14 +198,14 @@ export interface LenderHistory {
   submitted: number;
   approved: number;
   declined: number;
-  /** Approvals on deals of the same paper grade (when known). */
-  approvedSameGrade?: number;
-  submittedSameGrade?: number;
+  /** Its answers on files that share each fact with the deal being shopped. */
+  like?: Partial<Record<FactKey, Tally>>;
   /** Most existing positions on a file this lender approved (null: never approved one). */
   maxPositionsApproved?: number | null;
-  /** Answers (approved or declined) on files with the same number of positions as this deal. */
-  answeredLike?: number;
-  approvedLike?: number;
+  /** Lowest monthly revenue on a file this lender approved. */
+  minRevenueApproved?: number | null;
+  /** Largest requested amount on a file this lender approved. */
+  maxRequestApproved?: number | null;
   /** Files sent more than a week ago, and how many of those the lender never answered. */
   settled?: number;
   silent?: number;
@@ -158,31 +213,127 @@ export interface LenderHistory {
   declinedFor?: Record<string, number>;
 }
 
-/** A lender has to have passed for a reason this often before it counts against a deal. */
-const HABIT = 3;
-
-/** Files are compared by how many advances the merchant already has: 0, 1, 2, or 3 and more. */
-export function positionBucket(positions: number): string {
-  return positions >= 3 ? "3+" : String(Math.max(0, positions));
+/** One file a lender was sent, with the facts of that deal. */
+export interface PastSubmission {
+  funderId: string;
+  status: string;
+  sentAt: Date | null;
+  /** For a decline: the kinds of reason given ("BAD_BALANCES"), each once. */
+  declineKinds: string[];
+  facts: DealFacts;
+  positions: number;
+  revenue: number | null;
+  requested: number | null;
 }
-const bucketLabel = (positions: number) =>
-  positions <= 0
-    ? "no positions"
-    : positions === 1
-      ? "1 position"
-      : `${positionBucket(positions)} positions`;
+
+/**
+ * What each lender did with the files it was sent, counted against the deal being shopped:
+ * its answers overall, its answers on files that share a fact with this deal, and the furthest
+ * it has gone when approving (lowest revenue, most positions, largest request).
+ */
+export function tallyHistory(
+  rows: PastSubmission[],
+  facts: DealFacts,
+  now = Date.now(),
+): Record<string, LenderHistory> {
+  const out: Record<string, LenderHistory> = {};
+  const weekAgo = now - 7 * 86_400_000;
+  for (const r of rows) {
+    const h = (out[r.funderId] ??= {
+      submitted: 0,
+      approved: 0,
+      declined: 0,
+      like: {},
+      settled: 0,
+      silent: 0,
+      declinedFor: {},
+    });
+    h.submitted++;
+    const approved = r.status === "APPROVED";
+    if (approved || r.status === "DECLINED") {
+      for (const key of FACT_KEYS) {
+        if (facts[key] == null || r.facts[key] !== facts[key]) continue;
+        const t = (h.like![key] ??= { answered: 0, approved: 0 });
+        t.answered++;
+        if (approved) t.approved++;
+      }
+    }
+    if (r.sentAt && r.sentAt.getTime() < weekAgo) {
+      h.settled!++;
+      if (r.status === "SENT") h.silent!++;
+    }
+    if (approved) {
+      h.approved++;
+      h.maxPositionsApproved = Math.max(h.maxPositionsApproved ?? 0, r.positions);
+      if (r.revenue != null)
+        h.minRevenueApproved = Math.min(h.minRevenueApproved ?? Infinity, r.revenue);
+      if (r.requested != null)
+        h.maxRequestApproved = Math.max(h.maxRequestApproved ?? 0, r.requested);
+    }
+    if (r.status === "DECLINED") {
+      h.declined++;
+      for (const k of new Set(r.declineKinds)) h.declinedFor![k] = (h.declinedFor![k] ?? 0) + 1;
+    }
+  }
+  return out;
+}
+
+/** A lender has to have passed for a reason this often before it is mentioned on a deal. */
+const HABIT = 3;
+/** A lender has to have answered this many files like the deal before they are quoted. */
+const ENOUGH = 3;
 
 export interface RankedFunder extends FunderMatch {
+  /**
+   * "record": score is the chance of an offer in percent, from lenders' answers so far.
+   * "sheet": nobody has answered a file yet, so score is the fit against the lender sheet.
+   */
+  basis: "record" | "sheet";
   /** 0–100; eligible lenders always rank above ineligible ones. */
   score: number;
   /** Plain-language reasons shown next to the lender. */
   reasons: string[];
 }
 
+/** How comfortably a deal sits inside what the sheet says a lender takes, 0 to 100. */
+function sheetFit(p: FunderProgramRule, deal: DealProfile): number {
+  const next = ORDINALS[Math.min(deal.existingPositions, ORDINALS.length - 1)]!;
+  let score = 50;
+  const minRevenue = revenueMinimum(p, next);
+  if (minRevenue && deal.avgMonthlyTrueRevenue !== null) {
+    const headroom = deal.avgMonthlyTrueRevenue / minRevenue - 1;
+    if (headroom >= 0) score += Math.min(15, headroom * 15);
+  }
+  if (p.maxExistingPositions !== null) {
+    const spare = p.maxExistingPositions - deal.existingPositions;
+    if (spare >= 0) score += Math.min(10, spare * 5);
+  }
+  if (p.positionAppetite.includes(next)) score += 5;
+  if (p.preferredPositions.length) score += p.preferredPositions.includes(next) ? 8 : -3;
+  if (deal.paperGrade && p.paperGrades.includes(deal.paperGrade)) score += 5;
+  if (
+    deal.requestedAmount !== null &&
+    p.maxAdvance !== null &&
+    deal.requestedAmount <= p.maxAdvance
+  )
+    score += 3;
+  return Math.max(0, Math.min(100, score));
+}
+
+/** A lender's answers, with only the facts this deal is known by. */
+const record = (h: LenderHistory | undefined, facts: DealFacts): OfferRecord | undefined =>
+  h && {
+    answered: h.approved + h.declined,
+    approved: h.approved,
+    like: Object.fromEntries(
+      FACT_KEYS.filter((k) => facts[k] != null).map((k) => [k, h.like?.[k]]),
+    ),
+  };
+
 /**
- * Orders lenders for a deal: hard appetite rules first (matchFunders), then how comfortably the
- * deal clears each lender's minimums and how often that lender has approved Ascend's files.
- * Deterministic and explainable; the rep still picks.
+ * Orders lenders for a deal by the chance of an offer (offerChance), lenders the sheet rules
+ * out last, and says what each figure rests on. Until a lender has answered a file there is
+ * nothing to learn from, and the order is the fit against the sheet. The rep still picks.
  */
 export function rankFunders(
   deal: DealProfile,
@@ -190,101 +341,51 @@ export function rankFunders(
   history: Record<string, LenderHistory> = {},
 ): RankedFunder[] {
   const byId = new Map(programs.map((p) => [p.programId, p]));
-  const nextPositionIndex = Math.min(deal.existingPositions, ORDINALS.length - 1);
-  const ranked = matchFunders(deal, programs).map((m): RankedFunder => {
-    const p = byId.get(m.programId)!;
-    const reasons: string[] = [];
-    let score = 50;
-
-    const minRevenue = revenueMinimum(p, ORDINALS[nextPositionIndex]!);
-    if (minRevenue && deal.avgMonthlyTrueRevenue !== null) {
-      const headroom = deal.avgMonthlyTrueRevenue / minRevenue - 1;
-      if (headroom >= 0) {
-        score += Math.min(15, headroom * 15);
-        if (headroom >= 0.5) reasons.push("revenue well above minimum");
-      }
-    }
-    if (p.maxExistingPositions !== null) {
-      const spare = p.maxExistingPositions - deal.existingPositions;
-      if (spare >= 0) score += Math.min(10, spare * 5);
-      if (spare === 0) reasons.push("at max positions");
-    }
-    if (p.positionAppetite.includes(ORDINALS[nextPositionIndex]!)) {
-      score += 5;
-    }
-    if (p.preferredPositions.length) {
-      const next = ORDINALS[nextPositionIndex]!;
-      if (p.preferredPositions.includes(next)) {
-        score += 8;
-        reasons.push(`prefers ${next} position`);
-      } else {
-        score -= 3;
-        reasons.push(`prefers ${p.preferredPositions.join("/")} position`);
-      }
-    }
-    if (deal.paperGrade && p.paperGrades.includes(deal.paperGrade)) score += 5;
-    if (
-      deal.requestedAmount !== null &&
-      p.maxAdvance !== null &&
-      deal.requestedAmount <= p.maxAdvance
-    ) {
-      score += 3;
-    }
-
+  const facts = deal.facts ?? {};
+  const market = marketRecord(Object.values(history).map((h) => record(h, facts)));
+  const basis = market.answered > 0 ? "record" : "sheet";
+  const ranked = matchFunders(deal, programs, history).map((m) => {
+    const fit = sheetFit(byId.get(m.programId)!, deal);
     const h = history[m.programId];
-    if (h && h.submitted > 0) {
-      // Smoothed approval rate so one result does not swing the ranking.
-      const sameGrade = h.submittedSameGrade
-        ? (h.approvedSameGrade ?? 0) / h.submittedSameGrade
-        : null;
-      const rate = (h.approved + 1) / (h.submitted + 2);
-      score += (rate - 0.5) * 30 + (sameGrade !== null ? (sameGrade - 0.5) * 10 : 0);
-      reasons.push(`approved ${h.approved} of ${h.submitted} sent`);
-      // What it did with files like this one says more than its overall record.
-      if (h.answeredLike && h.answeredLike >= 2) {
-        const like = ((h.approvedLike ?? 0) + 1) / (h.answeredLike + 2);
-        score += (like - 0.5) * 24;
-        reasons.push(
-          `approved ${h.approvedLike ?? 0} of ${h.answeredLike} with ${bucketLabel(deal.existingPositions)}`,
-        );
-      }
-      // A lender that rarely answers costs a slot in the send.
-      if (h.settled && h.settled >= 4 && (h.silent ?? 0) / h.settled >= 0.6) {
-        score -= 6;
-        reasons.push(`no answer on ${h.silent} of ${h.settled}`);
-      }
-      // Two or more approvals show what the lender actually takes.
-      if (h.approved >= 2 && h.maxPositionsApproved != null) {
-        if (deal.existingPositions > h.maxPositionsApproved) {
-          score -= 8;
-          reasons.push(`has approved up to ${h.maxPositionsApproved} positions`);
-        } else if (deal.existingPositions > 0) {
-          score += 4;
-        }
+    const mine = record(h, facts);
+    const reasons: string[] = [...m.failedRules];
+    let chance = offerChance(mine, market);
+
+    if (basis === "record") {
+      if (mine?.answered) reasons.push(`approved ${mine.approved} of ${mine.answered} answered`);
+      else reasons.push("no answers from this lender yet");
+      // The two facts of this deal that move this lender most, where it has seen enough files.
+      const told = FACT_KEYS.filter((key) => (mine?.like?.[key]?.answered ?? 0) >= ENOUGH)
+        .map((key) => ({ key, pull: factPull(mine, market, key) }))
+        .filter((f) => Math.abs(f.pull) >= 0.1)
+        .sort((a, b) => Math.abs(b.pull) - Math.abs(a.pull))
+        .slice(0, 2);
+      for (const { key } of told) {
+        const t = mine!.like![key]!;
+        reasons.push(`approved ${t.approved} of ${t.answered} ${factLabel(key, facts[key]!)}`);
       }
     }
-
-    // The deal's weak spots against what this lender has said no to, in its own words.
+    // A lender that rarely answers costs a slot in the send.
+    if (h?.settled && h.settled >= 4 && (h.silent ?? 0) / h.settled >= 0.6) {
+      chance *= 1 - (h.silent ?? 0) / h.settled / 2;
+      reasons.push(`no answer on ${h.silent} of ${h.settled}`);
+    }
+    // What this lender has said no to, in its own words, where this deal has the same weak spot.
     for (const spot of deal.weakSpots ?? []) {
       const times = h?.declinedFor?.[spot.kind] ?? 0;
-      if (times < HABIT) continue;
-      // Weighed by how much of what the lender answered ended that way, so a lender that sees
-      // many files is not marked down for its volume: 6 points at the least, 18 at the most.
-      const answered = Math.max(times, (h?.approved ?? 0) + (h?.declined ?? 0));
-      score -= Math.min(18, 6 + (40 * times) / answered);
-      reasons.push(`declined ${times} files for ${WEAK_SPOT_LABEL[spot.kind]}; ${spot.detail}`);
+      if (times >= HABIT) reasons.push(`declined ${times} files for ${WEAK_SPOT_LABEL[spot.kind]}`);
     }
-
-    if (!m.eligible) {
-      score = Math.max(0, 20 - 10 * m.failedRules.length);
-      reasons.unshift(...m.failedRules);
-    }
-    return { ...m, score: Math.round(Math.max(0, Math.min(100, score))), reasons };
+    reasons.push(...m.waivedRules);
+    const score = Math.round(basis === "record" ? chance * 100 : fit);
+    return { ...m, basis, score, reasons, fit } satisfies RankedFunder & { fit: number };
   });
-  return ranked.sort(
-    (a, b) =>
-      Number(b.eligible) - Number(a.eligible) ||
-      b.score - a.score ||
-      a.funderName.localeCompare(b.funderName),
-  );
+  return ranked
+    .sort(
+      (a, b) =>
+        Number(b.eligible) - Number(a.eligible) ||
+        b.score - a.score ||
+        b.fit - a.fit ||
+        a.funderName.localeCompare(b.funderName),
+    )
+    .map(({ fit: _fit, ...r }) => r);
 }

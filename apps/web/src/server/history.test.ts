@@ -406,6 +406,20 @@ describe.runIf(await databaseReady())("learn from a past mailbox", () => {
       declined: 1,
       declinedFor: { LOW_REVENUE: 1, BAD_BALANCES: 1 },
     });
+
+    // Measured against a deal being shopped: answers on files that share a fact with it.
+    const like = await lenderHistory(prisma, tenantId, { positions: "2", grade: "B" });
+    expect(like[funderIds["Lender One"]!]!.like).toEqual({
+      positions: { answered: 1, approved: 1 },
+    });
+    expect(like[funderIds["Lender Two"]!]!.like).toEqual({
+      positions: { answered: 1, approved: 0 },
+    });
+    expect((await lenderHistory(prisma, tenantId, { positions: "0" }))[two.funderId]!.like).toEqual(
+      {},
+    );
+    // A deal's own submissions teach nothing about that deal.
+    expect(await lenderHistory(prisma, tenantId, { positions: "2" }, two.dealId)).toEqual({});
   });
 });
 

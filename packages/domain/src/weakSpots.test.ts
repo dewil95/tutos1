@@ -112,36 +112,26 @@ describe("ranking a deal against what each lender has said no to", () => {
   };
   const funded = { kind: "NEW_FUNDING_MTD" as const, detail: "new financing deposited in 2026-11" };
 
-  it("ranks down the lender that keeps passing for this deal's weak spot, and says why", () => {
+  it("says which lenders keep passing for this deal's weak spot, without reordering them", () => {
     const r = rankFunders({ ...deal, weakSpots: [funded] }, programs, history);
-    expect(r.map((x) => x.funderName)).toEqual(["Open Lender", "Lender That Waits"]);
-    expect(r[1]!.eligible).toBe(true); // lower in the list, never hidden
-    expect(r[0]!.score - r[1]!.score).toBe(18); // 9 of its 20 answers: the full weight
-    expect(r[1]!.reasons).toContain(
-      "declined 9 files for recent funding; new financing deposited in 2026-11",
-    );
+    const waits = r.find((x) => x.programId === "waits")!;
+    const open = r.find((x) => x.programId === "open")!;
+    expect(waits.reasons).toContain("declined 9 files for recent funding");
+    expect(open.reasons.some((x) => x.startsWith("declined"))).toBe(false);
+    // Replayed on past deals, the stated reasons added nothing to the order: the record decides.
+    expect(waits.score).toBe(open.score);
   });
 
-  it("weighs the habit by how much of the lender's answers it is", () => {
-    const r = rankFunders({ ...deal, weakSpots: [funded] }, programs, {
-      ...history,
-      // Nine again, but out of two hundred answers.
-      waits: { submitted: 200, approved: 40, declined: 160, declinedFor: { NEW_FUNDING_MTD: 9 } },
-      open: { submitted: 200, approved: 40, declined: 160 },
-    });
-    expect(r[0]!.score - r[1]!.score).toBe(8);
-  });
-
-  it("changes nothing for a deal without that weak spot", () => {
+  it("says nothing for a deal without that weak spot", () => {
     const r = rankFunders(deal, programs, history);
-    expect(r[0]!.score).toBe(r[1]!.score);
+    expect(r.flatMap((x) => x.reasons).some((x) => x.startsWith("declined"))).toBe(false);
   });
 
-  it("does not hold one or two declines against a lender", () => {
+  it("does not mention one or two declines", () => {
     const r = rankFunders({ ...deal, weakSpots: [funded] }, programs, {
       ...history,
       waits: { ...history.waits, declinedFor: { NEW_FUNDING_MTD: 2 } },
     });
-    expect(r[0]!.score).toBe(r[1]!.score);
+    expect(r.flatMap((x) => x.reasons).some((x) => x.startsWith("declined"))).toBe(false);
   });
 });

@@ -108,7 +108,10 @@ export function RiskReportPanel({
               <ol className="small">
                 {r.lenders.map((l) => (
                   <li key={l.name}>
-                    {l.name} <span className="muted">(fit {l.score})</span>
+                    {l.name}{" "}
+                    <span className="muted">
+                      ({l.basis === "record" ? `${l.score}% chance` : `fit ${l.score}`})
+                    </span>
                   </li>
                 ))}
               </ol>

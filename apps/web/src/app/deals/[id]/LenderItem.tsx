@@ -11,7 +11,7 @@ export function LenderItem({
   /** What this lender usually does with Ascend's files (offer, speed, decline reason). */
   insight?: string;
 }) {
-  const { funder: f, to, cc, problem, already, eligible, score, reasons: all } = row;
+  const { funder: f, to, cc, problem, already, eligible, basis, score, reasons: all } = row;
   const appetite = appetiteSummary(f);
   const reasons = all.filter((r) => !appetite.includes(r));
   return (
@@ -29,8 +29,19 @@ export function LenderItem({
           <strong>{f.name}</strong>
         </label>{" "}
         {!already && !problem ? (
-          <span className={`score ${eligible ? "fit" : "nofit"}`} title="Fit score 0-100">
-            {eligible ? `fit ${score}` : "outside appetite"}
+          <span
+            className={`score ${eligible ? "fit" : "nofit"}`}
+            title={
+              basis === "record"
+                ? "Chance of an offer, from what this lender did with files like this one"
+                : "Fit against the lender sheet, 0-100"
+            }
+          >
+            {!eligible
+              ? "outside appetite"
+              : basis === "record"
+                ? `${score}% chance`
+                : `fit ${score}`}
           </span>
         ) : null}
         {already ? <span className="small muted"> already submitted for this merchant</span> : null}
