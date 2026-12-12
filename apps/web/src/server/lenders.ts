@@ -3,13 +3,17 @@ import { buildRecipients } from "@mca/connectors";
 import { MIN_REQUESTED_AMOUNT } from "./applicationData";
 import { asList, type Funder, type FunderProgram, type PrismaClient, type Tenant } from "@mca/db";
 import {
-  positionBucket,
+  dealFacts,
+  tallyHistory,
   rankFunders,
   weakSpots,
+  type BankMetrics,
+  type DealFacts,
   type DealProfile,
   type FunderProgramRule,
   type LenderHistory,
   type PaperGrade,
+  type PastSubmission,
   type ScrubReport,
 } from "@mca/domain";
 
@@ -76,74 +80,104 @@ export function appetiteSummary(f: FunderWithPrograms): string {
   return parts.join(" · ");
 }
 
-/** Approval history per lender across all of the tenant's submissions. */
+/** The facts of a deal as stored, in the bands lenders' answers are compared on. */
+export function storedFacts(input: {
+  paperGrade: string | null;
+  existingPositions: number;
+  metrics: unknown;
+  scrub: unknown;
+}): DealFacts {
+  const metrics = (input.metrics ?? null) as Partial<BankMetrics> | null;
+  return dealFacts({
+    paperGrade: input.paperGrade,
+    avgMonthlyTrueRevenue: metrics?.avgMonthlyTrueRevenue ?? null,
+    existingPositions: input.existingPositions,
+    report: (input.scrub as { report?: ScrubReport } | null | undefined)?.report ?? null,
+    nsfPer90Days: metrics?.nsfPer90Days ?? null,
+    revenueTrend: metrics?.revenueTrend ?? null,
+  });
+}
+
+/**
+ * Lender history across all of the tenant's submissions, measured against one deal's facts.
+ * The deal's own submissions are left out: what is learned comes from other files.
+ */
 export async function lenderHistory(
   prisma: PrismaClient,
   tenantId: string,
-  grade: string | null,
-  /** Existing positions on the deal being shopped: files with the same count are "like this". */
-  positions: number | null = null,
+  facts: DealFacts | null = null,
+  exceptDealId: string | null = null,
 ): Promise<Record<string, LenderHistory>> {
-  const rows = await prisma.submission.findMany({
-    where: { deal: { tenantId }, status: { notIn: ["DRAFT", "WITHDRAWN"] } },
-    select: {
-      funderId: true,
-      status: true,
-      sentAt: true,
-      declineReason: true,
-      deal: { select: { paperGrade: true, submissionPositions: true } },
-    },
-  });
-  const out: Record<string, LenderHistory> = {};
-  const weekAgo = Date.now() - 7 * 86_400_000;
-  for (const r of rows) {
-    const h = (out[r.funderId] ??= {
-      submitted: 0,
-      approved: 0,
-      declined: 0,
-      submittedSameGrade: 0,
-      approvedSameGrade: 0,
-      answeredLike: 0,
-      approvedLike: 0,
-      settled: 0,
-      silent: 0,
-      declinedFor: {},
-    });
-    h.submitted++;
-    const onFile = Array.isArray(r.deal.submissionPositions)
-      ? r.deal.submissionPositions.length
-      : 0;
-    if (
-      positions !== null &&
-      positionBucket(onFile) === positionBucket(positions) &&
-      (r.status === "APPROVED" || r.status === "DECLINED")
-    ) {
-      h.answeredLike!++;
-      if (r.status === "APPROVED") h.approvedLike!++;
-    }
-    if (r.sentAt && r.sentAt.getTime() < weekAgo) {
-      h.settled!++;
-      if (r.status === "SENT") h.silent!++;
-    }
-    if (r.status === "APPROVED") {
-      h.approved++;
-      const n = Array.isArray(r.deal.submissionPositions) ? r.deal.submissionPositions.length : 0;
-      h.maxPositionsApproved = Math.max(h.maxPositionsApproved ?? 0, n);
-    }
-    if (r.status === "DECLINED") {
-      h.declined++;
-      // One decline can name several reasons; each kind counts once for the file.
-      const kinds = new Set(
-        (r.declineReason ?? "").split(/;\s*/).map((p) => declineCategoryFor(p)),
-      );
-      for (const k of kinds) h.declinedFor![k] = (h.declinedFor![k] ?? 0) + 1;
-    }
-    if (grade && r.deal.paperGrade === grade) {
-      h.submittedSameGrade!++;
-      if (r.status === "APPROVED") h.approvedSameGrade!++;
-    }
-  }
-  return out;
+  const [rows, analyses, debiting] = await Promise.all([
+    prisma.submission.findMany({
+      where: {
+        deal: { tenantId },
+        status: { notIn: ["DRAFT", "WITHDRAWN"] },
+        ...(exceptDealId ? { dealId: { not: exceptDealId } } : {}),
+      },
+      select: {
+        funderId: true,
+        status: true,
+        sentAt: true,
+        declineReason: true,
+        dealId: true,
+        deal: { select: { paperGrade: true, submissionPositions: true, requestedAmount: true } },
+      },
+    }),
+    prisma.bankAnalysis.findMany({
+      where: { deal: { tenantId } },
+      select: { dealId: true, metrics: true, scrub: true },
+      orderBy: { createdAt: "asc" },
+    }),
+    prisma.position.groupBy({
+      by: ["dealId"],
+      where: { isActive: true, deal: { tenantId } },
+      _count: { _all: true },
+    }),
+  ]);
+  const latest = new Map(analyses.map((a) => [a.dealId, a])); // the last one written wins
+  const active = new Map(debiting.map((p) => [p.dealId, p._count._all]));
+  const byDeal = new Map<string, Pick<PastSubmission, "facts" | "positions" | "revenue">>();
+  // One decline can name several reasons; each kind counts once for the file.
+  const kinds = (reason: string | null) => [
+    ...new Set((reason ?? "").split(/;\s*/).map((p) => declineCategoryFor(p))),
+  ];
+  return tallyHistory(
+    rows.map((r) => {
+      let deal = byDeal.get(r.dealId);
+      if (!deal) {
+        const typed = Array.isArray(r.deal.submissionPositions)
+          ? r.deal.submissionPositions.length
+          : 0;
+        // Typed positions or advances the scrub saw still debiting, whichever is more.
+        const positions = Math.max(typed, active.get(r.dealId) ?? 0);
+        const analysis = latest.get(r.dealId);
+        const revenue = (analysis?.metrics as Partial<BankMetrics> | null | undefined)
+          ?.avgMonthlyTrueRevenue;
+        deal = {
+          positions,
+          revenue: typeof revenue === "number" ? revenue : null,
+          facts: storedFacts({
+            paperGrade: r.deal.paperGrade,
+            existingPositions: positions,
+            metrics: analysis?.metrics,
+            scrub: analysis?.scrub,
+          }),
+        };
+        byDeal.set(r.dealId, deal);
+      }
+      const requested = r.deal.requestedAmount ? Number(r.deal.requestedAmount) : null;
+      return {
+        funderId: r.funderId,
+        status: r.status,
+        sentAt: r.sentAt,
+        declineKinds: r.status === "DECLINED" ? kinds(r.declineReason) : [],
+        ...deal,
+        requested: requested && requested >= MIN_REQUESTED_AMOUNT ? requested : null,
+      };
+    }),
+    facts ?? {},
+  );
 }
 
 export interface LenderRow {
@@ -153,6 +187,8 @@ export interface LenderRow {
   problem: string | null;
   already: boolean;
   eligible: boolean;
+  /** "record": score is the chance of an offer in percent. "sheet": fit against the sheet. */
+  basis: "record" | "sheet";
   score: number;
   reasons: string[];
 }
@@ -188,6 +224,7 @@ export function lenderRows(opts: {
       problem,
       already: opts.alreadySubmitted.has(f.id),
       eligible: r?.eligible ?? true,
+      basis: r?.basis ?? "sheet",
       score: r?.score ?? 0,
       reasons: r?.reasons ?? [],
     };
@@ -213,6 +250,8 @@ export function dealProfile(input: {
   industry?: string | null;
   /** The deal's stored bank scrub (StatementAnalysis.scrub: the report sits under "report"). */
   scrub?: unknown;
+  /** The deal's stored bank metrics, for the NSF count and the revenue trend. */
+  metrics?: unknown;
 }): DealProfile {
   const grade =
     input.paperGrade && /^[ABCD]$/.test(input.paperGrade) ? (input.paperGrade as PaperGrade) : null;
@@ -233,6 +272,15 @@ export function dealProfile(input: {
     naics: input.naics,
     industry: input.industry ?? null,
     weakSpots: weakSpots((input.scrub as { report?: ScrubReport } | null | undefined)?.report),
+    facts: storedFacts({
+      paperGrade: grade,
+      existingPositions: input.existingPositions,
+      metrics: {
+        ...(input.metrics as object | null),
+        avgMonthlyTrueRevenue: input.avgMonthlyTrueRevenue,
+      },
+      scrub: input.scrub,
+    }),
   };
 }
 

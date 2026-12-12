@@ -6,3 +6,4 @@ export * from "./funderMatch";
 export * from "./scrub";
 export * from "./weakSpots";
 export * from "./riskScore";
+export * from "./offerChance";
