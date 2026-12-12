@@ -2,38 +2,30 @@ import { getPrisma, type DealStage } from "@mca/db";
 import { quietDays } from "@/server/quiet";
 import { requireUser } from "@/server/auth";
 import { READING_PLACEHOLDER } from "@/server/ascendApplication";
+import { MIN_REQUESTED_AMOUNT } from "@/server/applicationData";
 import {
   CLOSED_STAGES,
   COLUMNS,
   OPEN_STAGES,
   columnOf,
+  dealStatus,
   filterDeals,
+  isTestName,
   lastTouch,
   lenderSummary,
   parseListQuery,
   sortDeals,
+  type BestOffer,
   type ListDeal,
   type Sort,
 } from "@/server/dealList";
+import { latestOffer, loggedActivityIds } from "@/server/replies";
 import { DealFilters } from "./DealFilters";
 
 export const dynamic = "force-dynamic";
 
 /** A nameless "reading…" deal older than this did not get read: say so on the card. */
 const READING_STALE_MS = 15 * 60_000;
-
-/** Board badge for WhatsApp deals: what the chat is waiting on. */
-const WA_LABEL: Record<string, string> = {
-  ACTIVE: "WhatsApp · in progress",
-  READING: "WhatsApp · reading",
-  SECURE_FORM: "WhatsApp · in progress",
-  REVIEW: "WhatsApp · reviewing",
-  SIGN_NAME: "WhatsApp · signing",
-  SIGN_CONFIRM: "WhatsApp · signing",
-  SIGNED: "WhatsApp · signed",
-  HANDOFF: "WhatsApp · needs a person",
-  ABANDONED: "WhatsApp · went quiet",
-};
 
 async function loadDeals(
   tenantId: string,
@@ -59,7 +51,7 @@ async function loadDeals(
         },
         submissions: {
           where: { status: { notIn: ["DRAFT", "WITHDRAWN"] } },
-          select: { status: true, sentAt: true },
+          select: { status: true, sentAt: true, rawStatusLog: true },
           orderBy: { sentAt: "desc" },
         },
         activities: { select: { occurredAt: true }, orderBy: { occurredAt: "desc" }, take: 1 },
@@ -67,12 +59,46 @@ async function loadDeals(
       orderBy: { updatedAt: "desc" },
       take: 300,
     });
+    // The terms of each offer live in the lender's reply: read them for the approved files.
+    const approved = rows.flatMap((d) => d.submissions.filter((s) => s.status === "APPROVED"));
+    const replyIds = approved.flatMap((s) => loggedActivityIds(s.rawStatusLog));
+    const replies = replyIds.length
+      ? await prisma.activity.findMany({
+          where: { id: { in: replyIds }, tenantId },
+          select: { id: true, occurredAt: true, aiSummary: true },
+        })
+      : [];
+    const bestOffer = (subs: (typeof rows)[number]["submissions"]): BestOffer | null => {
+      let best: BestOffer | null = null;
+      for (const s of subs) {
+        if (s.status !== "APPROVED") continue;
+        const reply = latestOffer(s.rawStatusLog, replies);
+        for (const o of reply?.r.offers ?? []) {
+          if (best && o.advanceAmount <= best.amount) continue;
+          best = {
+            amount: o.advanceAmount,
+            factor: o.factorRate ?? null,
+            term: o.termDays
+              ? `${o.termDays}d`
+              : o.numberOfPayments
+                ? `${o.numberOfPayments} pmts`
+                : null,
+            at: reply!.a.occurredAt,
+          };
+        }
+      }
+      return best;
+    };
     return {
       deals: rows.map((d) => ({
         id: d.id,
         stage: d.stage,
         paperGrade: d.paperGrade,
-        requestedAmount: d.requestedAmount ? Number(d.requestedAmount) : null,
+        // A misread "$1" is no amount: it shows as "tbd", like a deal with none.
+        requestedAmount:
+          d.requestedAmount && Number(d.requestedAmount) >= MIN_REQUESTED_AMOUNT
+            ? Number(d.requestedAmount)
+            : null,
         merchantName: d.merchant.dba ?? d.merchant.legalName,
         legalName: d.merchant.legalName,
         ownerId: d.ownerId,
@@ -95,6 +121,11 @@ async function loadDeals(
           lastSentAt: d.submissions[0]?.sentAt ?? null,
         }),
         lenders: lenderSummary(d.submissions.map((s) => s.status)),
+        unread:
+          (d.merchant.dba ?? d.merchant.legalName) === READING_PLACEHOLDER &&
+          Date.now() - d.createdAt.getTime() > READING_STALE_MS,
+        isTest: isTestName(d.merchant.legalName),
+        bestOffer: bestOffer(d.submissions),
       })),
       error: null,
     };
@@ -120,37 +151,14 @@ function href(params: Params, changes: Record<string, string | null>): string {
   return s ? `/?${s}` : "/";
 }
 
-/** The flags a deal carries, on the card and in the list's Attention column. */
-function Flags({ d, column }: { d: ListDeal; column: string }) {
-  return (
-    <>
-      {d.merchantName === READING_PLACEHOLDER &&
-      Date.now() - d.createdAt.getTime() > READING_STALE_MS ? (
-        <span className="tag attention">Application not read · open to retry</span>
-      ) : null}
-      {column === "preparing" && !d.signed && d.linkSent ? (
-        <span className="tag">Waiting for the merchant to sign</span>
-      ) : null}
-      {column === "ready" && d.stage === "PRE_UNDERWRITING" ? (
-        <span className="tag">Scrubbed</span>
-      ) : null}
-      {d.stage === "RENEWAL_ELIGIBLE" ? (
-        <span className="tag attention">Renewal eligible</span>
-      ) : null}
-      {d.quietDays ? (
-        <span className="tag attention" title="Nothing has moved on this deal">
-          Quiet {d.quietDays}d · follow up
-        </span>
-      ) : null}
-      {d.whatsapp ? (
-        <span
-          className={`tag wa ${["HANDOFF", "ABANDONED"].includes(d.whatsapp) ? "attention" : ""}`}
-        >
-          {WA_LABEL[d.whatsapp] ?? "WhatsApp"}
-        </span>
-      ) : null}
-    </>
-  );
+/** The one thing to say about a deal: a dot in the colour of what it means, and a few words. */
+function Status({ d }: { d: ListDeal }) {
+  const s = dealStatus(d);
+  return s ? (
+    <span className={`st ${s.tone}`} title={s.title}>
+      {s.label}
+    </span>
+  ) : null;
 }
 
 export default async function DealsPage({ searchParams }: { searchParams: Promise<Params> }) {
@@ -158,7 +166,10 @@ export default async function DealsPage({ searchParams }: { searchParams: Promis
   const params = await searchParams;
   if (params.show === "closed") return <ClosedDeals tenantId={user.tenantId} />;
   const view = params.view === "board" ? "board" : "list";
-  const { deals, error } = await loadDeals(user.tenantId, OPEN_STAGES);
+  const { deals: all, error } = await loadDeals(user.tenantId, OPEN_STAGES);
+  // Deals made to try the CRM out stay off the page unless asked for.
+  const tests = all.filter((d) => d.isTest).length;
+  const deals = params.test === "1" ? all : all.filter((d) => !d.isTest);
   const open = deals.filter((d) => d.stage !== "FUNDED" && d.stage !== "RENEWAL_ELIGIBLE");
   const pipeline = open.reduce((a, d) => a + (d.requestedAmount ?? 0), 0);
   return (
@@ -204,6 +215,17 @@ export default async function DealsPage({ searchParams }: { searchParams: Promis
       ) : (
         <List deals={deals} params={params} tenantId={user.tenantId} />
       )}
+      {tests ? (
+        <p className="small faint list-foot">
+          {params.test === "1" ? (
+            <a href={href(params, { test: null })}>Hide test deals</a>
+          ) : (
+            <a href={href(params, { test: "1" })}>
+              Show {tests} test deal{tests === 1 ? "" : "s"}
+            </a>
+          )}
+        </p>
+      ) : null}
     </>
   );
 }
@@ -228,7 +250,7 @@ async function List({
   const counts = Object.fromEntries(COLUMNS.map((c) => [c.key, 0]));
   for (const d of deals) counts[columnOf(d)]!++;
   const keep: Record<string, string> = {};
-  for (const k of ["stage", "sort", "dir"]) if (params[k]) keep[k] = params[k]!;
+  for (const k of ["stage", "sort", "dir", "test"]) if (params[k]) keep[k] = params[k]!;
 
   const Th = ({ sort, children, num }: { sort: Sort; children: string; num?: boolean }) => {
     const on = query.sort === sort;
@@ -294,7 +316,7 @@ async function List({
                 <Th sort="lenders">Lenders</Th>
                 <Th sort="activity">Last activity</Th>
                 <Th sort="days">In stage</Th>
-                <Th sort="quiet">Attention</Th>
+                <Th sort="attention">Attention</Th>
               </tr>
             </thead>
             <tbody>
@@ -310,18 +332,18 @@ async function List({
                       ) : null}
                     </td>
                     <td>
-                      <span className={`pill stage ${column}`}>{col.label}</span>
+                      <span className={`st stage-${column}`}>{col.label}</span>
                     </td>
                     <td className="num">
                       {d.requestedAmount ? (
                         money(d.requestedAmount)
                       ) : (
-                        <span className="faint">—</span>
+                        <span className="faint">tbd</span>
                       )}
                     </td>
                     <td>
                       {d.paperGrade ? (
-                        <span className={`grade ${d.paperGrade}`}>{d.paperGrade}</span>
+                        <span className="grade">{d.paperGrade}</span>
                       ) : (
                         <span className="faint">—</span>
                       )}
@@ -354,9 +376,7 @@ async function List({
                     <td className="small when">{daysIn(lastTouch(d))}</td>
                     <td className="small when">{daysIn(d.stageChangedAt)}</td>
                     <td>
-                      <span className="flags">
-                        <Flags d={d} column={column} />
-                      </span>
+                      <Status d={d} />
                     </td>
                   </tr>
                 );
@@ -389,20 +409,35 @@ function Board({ deals }: { deals: ListDeal[] }) {
             {inColumn.length === 0 ? <p className="empty">No deals</p> : null}
             {inColumn.map((d) => (
               <a className="card" key={d.id} href={`/deals/${d.id}`}>
-                <span className="name">{d.merchantName}</span>
-                <Flags d={d} column={col.key} />
-                <span className="amount">
-                  {d.requestedAmount ? (
-                    money(d.requestedAmount)
-                  ) : (
-                    <span className="faint">amount tbd</span>
-                  )}
+                <span className="name" title={d.legalName}>
+                  {d.merchantName}
                 </span>
+                {d.bestOffer && (col.key === "offers" || col.key === "contract") ? (
+                  <span className="amount offer" title="The largest offer so far">
+                    {money(d.bestOffer.amount)}
+                    <span className="terms">
+                      {[
+                        d.bestOffer.factor,
+                        d.bestOffer.term,
+                        `${d.lenders.offers} offer${d.lenders.offers === 1 ? "" : "s"}`,
+                      ]
+                        .filter(Boolean)
+                        .join(" · ")}
+                    </span>
+                  </span>
+                ) : (
+                  <span className="amount">
+                    {d.requestedAmount ? (
+                      money(d.requestedAmount)
+                    ) : (
+                      <span className="faint">amount tbd</span>
+                    )}
+                  </span>
+                )}
+                <Status d={d} />
                 <span className="meta">
                   <span>
-                    {d.paperGrade ? (
-                      <span className={`grade ${d.paperGrade}`}>{d.paperGrade}</span>
-                    ) : null}{" "}
+                    {d.paperGrade ? <span className="grade">{d.paperGrade}</span> : null}{" "}
                     {d.ownerName ?? ""}
                   </span>
                   <span className="faint" title="Time in this stage">

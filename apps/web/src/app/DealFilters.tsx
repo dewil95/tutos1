@@ -51,9 +51,6 @@ export function DealFilters({
         <input type="checkbox" name="quiet" value="1" defaultChecked={quiet} onChange={submit} />
         Quiet only
       </label>
-      <button type="submit" className="link">
-        Apply
-      </button>
       {active ? (
         <a className="small muted" href={clearHref}>
           Clear

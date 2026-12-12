@@ -13,6 +13,14 @@ import { emailDryRun } from "@/server/env";
 import { otherDealsOfBusiness } from "@/server/merchants";
 import { duplicateStatements, JOINABLE_STAGES } from "@/server/dealMerge";
 import { quietDays } from "@/server/quiet";
+import {
+  ago,
+  declineLine,
+  declineSummary,
+  isSettledNo,
+  lenderAddresses,
+  lenderGroup,
+} from "@/server/lenderBoard";
 import { newSince, UPDATABLE, UPDATE_BY_DEFAULT } from "@/server/submissionUpdates";
 import { nextStep } from "@/server/nextStep";
 import { latestOffer, latestReply, loggedActivityIds, repliesFor } from "@/server/replies";
@@ -68,6 +76,8 @@ const DOC_TYPES: DocumentType[] = [
 ];
 
 const label = (s: string) => s.replace(/_/g, " ").toLowerCase();
+/** A lender's status as a label: "Stips requested". */
+const statusLabel = (s: string) => label(s).replace(/^./, (c) => c.toUpperCase());
 const day = (d: Date) =>
   d.toLocaleDateString("en-US", {
     month: "short",
@@ -354,6 +364,175 @@ export default async function DealPage({
     }),
   });
 
+  // The lender list as a scoreboard: offers first, then what is open; declines folded below.
+  const ordered = [...thisDealSubs].sort((a, b) => lenderGroup(a.status) - lenderGroup(b.status));
+  const openSubs = ordered.filter((s) => !isSettledNo(s.status));
+  const declinedSubs = ordered.filter((s) => isSettledNo(s.status));
+  const declinedFor = declineSummary(declinedSubs.map((s) => s.declineReason));
+  const lenderRow = (s: (typeof thisDealSubs)[number]) => {
+    const job = jobs.find((j) => j.dedupeKey === `send:${s.id}`);
+    const reply = replyFor(s.id);
+    const offer = offerFor(s.id);
+    const no = isSettledNo(s.status);
+    const why = declineLine(s.declineReason, reply?.r.summary ?? null);
+    const sentTo = lenderAddresses(
+      asList(s.toAddresses),
+      asList(s.ccAddresses),
+      asList(tenant.teamCc),
+    );
+    return (
+      <tr key={s.id}>
+        <td>{s.funder.name}</td>
+        <td>
+          <span className={`pill ${s.status.toLowerCase()}`}>{statusLabel(s.status)}</span>
+          {s.status === "DRAFT" && job?.status === "FAILED" ? (
+            <form action={retrySubmission.bind(null, id)} className="inline">
+              <input type="hidden" name="submissionId" value={s.id} />
+              <span className="error small">send failed: {job.lastError?.slice(0, 120)}</span>{" "}
+              <button type="submit">Retry</button>
+            </form>
+          ) : s.status === "DRAFT" ? (
+            <span className="small muted"> sending…</span>
+          ) : null}
+        </td>
+        <td className="small reply">
+          {stuckReplies(s.id).map((j) => (
+            <div key={j.id} className="warn">
+              Reply received ·{" "}
+              {j.status === "FAILED"
+                ? `the AI could not read it${j.lastError ? ` (${j.lastError.slice(0, 120)})` : ""}`
+                : j.lastError
+                  ? `waiting: ${j.lastError.slice(0, 140)}`
+                  : "being read"}
+              {j.status === "FAILED" ? (
+                <form action={retryReply.bind(null, id)} className="inline">
+                  <input type="hidden" name="jobId" value={j.id} />{" "}
+                  <button type="submit">Retry</button>
+                </form>
+              ) : null}
+            </div>
+          ))}
+          {no ? (
+            <div className={why.read ? undefined : "faint"}>
+              {why.text}
+              {why.read ? null : (
+                <>
+                  {" · "}
+                  <a href="#timeline">see the email in the timeline</a>
+                </>
+              )}
+            </div>
+          ) : null}
+          {reply ? (
+            <>
+              {no ? null : <div>{reply.r.summary}</div>}
+              {reply.r.offerInImage ? (
+                <div className="warn">
+                  Offer received: the terms are in the lender&apos;s portal.{" "}
+                  {portalLinkFrom(reply.a.body) ? (
+                    <a href={portalLinkFrom(reply.a.body)!} target="_blank" rel="noreferrer">
+                      Open the portal
+                    </a>
+                  ) : (
+                    "No link in the email: open the email."
+                  )}
+                </div>
+              ) : null}
+              {reply.r.forwardedToAlternateFunder ? (
+                <div className="muted">
+                  Forwarded to {reply.r.forwardedToAlternateFunder} for pricing.
+                </div>
+              ) : null}
+              {offer?.r.offers.length ? (
+                <table className="offers">
+                  <tbody>
+                    {offer.r.offers.map((o, i) => (
+                      <tr key={i}>
+                        <td>{money(o.advanceAmount)}</td>
+                        <td>{o.factorRate}</td>
+                        <td>
+                          {o.paymentAmount
+                            ? `${money(o.paymentAmount)} ${o.paymentFrequency?.toLowerCase() ?? ""}`
+                            : ""}
+                        </td>
+                        <td>
+                          {o.termDays
+                            ? `${o.termDays}d`
+                            : o.numberOfPayments
+                              ? `${o.numberOfPayments} pmts`
+                              : ""}
+                        </td>
+                        <td>{o.commissionPoints !== null ? `${o.commissionPoints} pts` : ""}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              ) : null}
+              {offer?.r.offers.length ? (
+                <div className="muted">
+                  AI-read offer
+                  {offer.a.id !== reply.a.id
+                    ? ` from ${offer.a.occurredAt.toLocaleDateString("en-US")}`
+                    : ""}{" "}
+                  — check against the email before quoting.
+                </div>
+              ) : null}
+              {reply.r.intent === "FUNDED" && reply.r.funded.requiresConfirmationReply ? (
+                <form action={confirmClawback.bind(null, id)} className="inline">
+                  <input type="hidden" name="submissionId" value={s.id} />
+                  <input type="hidden" name="activityId" value={reply.a.id} />
+                  <button type="submit">Reply: confirm clawback policy</button>
+                </form>
+              ) : null}
+            </>
+          ) : no ? null : (
+            <span className="faint">No reply yet</span>
+          )}
+          {(() => {
+            const thread = repliesFor(s.rawStatusLog, replies);
+            return thread.length > 1 ? (
+              <details className="thread">
+                <summary className="small muted">Thread ({thread.length} replies)</summary>
+                <ul className="timeline small">
+                  {thread.map(({ a, r }) => (
+                    <li key={a.id} className="inbound">
+                      <span className="muted">
+                        {a.occurredAt.toLocaleString("en-US")} ·{" "}
+                        {r.intent.replace(/_/g, " ").toLowerCase()}
+                      </span>
+                      <div>{r.summary}</div>
+                    </li>
+                  ))}
+                </ul>
+              </details>
+            ) : null;
+          })()}
+          {s.status === "APPROVED" && s.gmailThreadId ? (
+            <ContractRequestForm
+              dealId={id}
+              submissionId={s.id}
+              merchantEmail={deal.merchant.email ?? deal.merchant.owners[0]?.email ?? null}
+              offer={offer?.r.offers[0] ?? null}
+              stipFiles={allDocuments
+                .filter((d) => d.type === "VOIDED_CHECK" || d.type === "DRIVERS_LICENSE")
+                .map((d) => ({ id: d.id, fileName: d.fileName }))}
+            />
+          ) : null}
+          <details className="sent-to">
+            <summary className="small faint">Sent to</summary>
+            <div className="addr">
+              <div>To: {sentTo.to.join(", ")}</div>
+              {sentTo.cc.length ? <div className="muted">CC: {sentTo.cc.join(", ")}</div> : null}
+            </div>
+          </details>
+        </td>
+        <td className="when" title={s.sentAt ? s.sentAt.toLocaleString("en-US") : undefined}>
+          {s.sentAt ? ago(s.sentAt) : "—"}
+        </td>
+      </tr>
+    );
+  };
+
   return (
     <>
       <DealHeader
@@ -552,189 +731,40 @@ export default async function DealPage({
             {thisDealSubs.length === 0 ? (
               <p className="empty">Not sent to any lender yet.</p>
             ) : null}
-            {thisDealSubs.length ? (
+            {thisDealSubs.length && asList(tenant.teamCc).length ? (
+              <p className="small faint">
+                Every send also copies the team: {asList(tenant.teamCc).join(", ")}
+              </p>
+            ) : null}
+            {openSubs.length ? (
               <div className="tablewrap">
-                <table className="grid">
+                <table className="grid lender-board">
                   <thead>
                     <tr>
                       <th>Lender</th>
                       <th>Status</th>
+                      <th>Reply</th>
                       <th>Sent</th>
-                      <th>To / CC</th>
-                      <th>Latest reply</th>
                     </tr>
                   </thead>
-                  <tbody>
-                    {thisDealSubs.map((s) => {
-                      const job = jobs.find((j) => j.dedupeKey === `send:${s.id}`);
-                      const reply = replyFor(s.id);
-                      const offer = offerFor(s.id);
-                      return (
-                        <tr key={s.id}>
-                          <td>{s.funder.name}</td>
-                          <td>
-                            <span className={`pill ${s.status.toLowerCase()}`}>
-                              {label(s.status)}
-                            </span>
-                            {s.status === "DRAFT" && job?.status === "FAILED" ? (
-                              <form action={retrySubmission.bind(null, id)} className="inline">
-                                <input type="hidden" name="submissionId" value={s.id} />
-                                <span className="error small">
-                                  send failed: {job.lastError?.slice(0, 120)}
-                                </span>{" "}
-                                <button type="submit">Retry</button>
-                              </form>
-                            ) : s.status === "DRAFT" ? (
-                              <span className="small muted"> sending…</span>
-                            ) : null}
-                            {s.declineReason ? (
-                              <div className="small muted">{s.declineReason}</div>
-                            ) : null}
-                          </td>
-                          <td className="when">
-                            {s.sentAt ? s.sentAt.toLocaleString("en-US") : "—"}
-                          </td>
-                          <td className="addr">
-                            <div>To: {asList(s.toAddresses).join(", ")}</div>
-                            {asList(s.ccAddresses).length ? (
-                              <div className="muted">CC: {asList(s.ccAddresses).join(", ")}</div>
-                            ) : null}
-                          </td>
-                          <td className="small">
-                            {stuckReplies(s.id).map((j) => (
-                              <div key={j.id} className="warn">
-                                Reply received ·{" "}
-                                {j.status === "FAILED"
-                                  ? `the AI could not read it${j.lastError ? ` (${j.lastError.slice(0, 120)})` : ""}`
-                                  : j.lastError
-                                    ? `waiting: ${j.lastError.slice(0, 140)}`
-                                    : "being read"}
-                                {j.status === "FAILED" ? (
-                                  <form action={retryReply.bind(null, id)} className="inline">
-                                    <input type="hidden" name="jobId" value={j.id} />{" "}
-                                    <button type="submit">Retry</button>
-                                  </form>
-                                ) : null}
-                              </div>
-                            ))}
-                            {reply ? (
-                              <>
-                                <div>{reply.r.summary}</div>
-                                {reply.r.offerInImage ? (
-                                  <div className="warn">
-                                    Offer received: the terms are in the lender&apos;s portal.{" "}
-                                    {portalLinkFrom(reply.a.body) ? (
-                                      <a
-                                        href={portalLinkFrom(reply.a.body)!}
-                                        target="_blank"
-                                        rel="noreferrer"
-                                      >
-                                        Open the portal
-                                      </a>
-                                    ) : (
-                                      "No link in the email: open the email."
-                                    )}
-                                  </div>
-                                ) : null}
-                                {reply.r.forwardedToAlternateFunder ? (
-                                  <div className="muted">
-                                    Forwarded to {reply.r.forwardedToAlternateFunder} for pricing.
-                                  </div>
-                                ) : null}
-                                {offer?.r.offers.length ? (
-                                  <table className="offers">
-                                    <tbody>
-                                      {offer.r.offers.map((o, i) => (
-                                        <tr key={i}>
-                                          <td>{money(o.advanceAmount)}</td>
-                                          <td>{o.factorRate}</td>
-                                          <td>
-                                            {o.paymentAmount
-                                              ? `${money(o.paymentAmount)} ${o.paymentFrequency?.toLowerCase() ?? ""}`
-                                              : ""}
-                                          </td>
-                                          <td>
-                                            {o.termDays
-                                              ? `${o.termDays}d`
-                                              : o.numberOfPayments
-                                                ? `${o.numberOfPayments} pmts`
-                                                : ""}
-                                          </td>
-                                          <td>
-                                            {o.commissionPoints !== null
-                                              ? `${o.commissionPoints} pts`
-                                              : ""}
-                                          </td>
-                                        </tr>
-                                      ))}
-                                    </tbody>
-                                  </table>
-                                ) : null}
-                                {offer?.r.offers.length ? (
-                                  <div className="muted">
-                                    AI-read offer
-                                    {offer.a.id !== reply.a.id
-                                      ? ` from ${offer.a.occurredAt.toLocaleDateString("en-US")}`
-                                      : ""}{" "}
-                                    — check against the email before quoting.
-                                  </div>
-                                ) : null}
-                                {reply.r.intent === "FUNDED" &&
-                                reply.r.funded.requiresConfirmationReply ? (
-                                  <form action={confirmClawback.bind(null, id)} className="inline">
-                                    <input type="hidden" name="submissionId" value={s.id} />
-                                    <input type="hidden" name="activityId" value={reply.a.id} />
-                                    <button type="submit">Reply: confirm clawback policy</button>
-                                  </form>
-                                ) : null}
-                              </>
-                            ) : (
-                              "—"
-                            )}
-                            {(() => {
-                              const thread = repliesFor(s.rawStatusLog, replies);
-                              return thread.length > 1 ? (
-                                <details className="thread">
-                                  <summary className="small muted">
-                                    Thread ({thread.length} replies)
-                                  </summary>
-                                  <ul className="timeline small">
-                                    {thread.map(({ a, r }) => (
-                                      <li key={a.id} className="inbound">
-                                        <span className="muted">
-                                          {a.occurredAt.toLocaleString("en-US")} ·{" "}
-                                          {r.intent.replace(/_/g, " ").toLowerCase()}
-                                        </span>
-                                        <div>{r.summary}</div>
-                                      </li>
-                                    ))}
-                                  </ul>
-                                </details>
-                              ) : null;
-                            })()}
-                            {s.status === "APPROVED" && s.gmailThreadId ? (
-                              <ContractRequestForm
-                                dealId={id}
-                                submissionId={s.id}
-                                merchantEmail={
-                                  deal.merchant.email ?? deal.merchant.owners[0]?.email ?? null
-                                }
-                                offer={offer?.r.offers[0] ?? null}
-                                stipFiles={allDocuments
-                                  .filter(
-                                    (d) =>
-                                      d.type === "VOIDED_CHECK" || d.type === "DRIVERS_LICENSE",
-                                  )
-                                  .map((d) => ({ id: d.id, fileName: d.fileName }))}
-                              />
-                            ) : null}
-                          </td>
-                        </tr>
-                      );
-                    })}
-                  </tbody>
+                  <tbody>{openSubs.map(lenderRow)}</tbody>
                 </table>
               </div>
+            ) : null}
+            {declinedSubs.length ? (
+              <details className="declined-group" open={openSubs.length === 0}>
+                <summary>
+                  <span className="st bad">Declined {declinedSubs.length}</span>
+                  <span className="small muted">
+                    {declinedFor.map((k) => `${k.label} ${k.count}`).join(" · ")}
+                  </span>
+                </summary>
+                <div className="tablewrap">
+                  <table className="grid lender-board">
+                    <tbody>{declinedSubs.map(lenderRow)}</tbody>
+                  </table>
+                </div>
+              </details>
             ) : null}
             {updatable.length ? (
               <details className="send-update" open={newFiles.length > 0}>
