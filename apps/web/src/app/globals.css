@@ -535,7 +535,7 @@ textarea.mono {
 
 /* The pipeline board is the one screen that earns the whole width: wide monitors see every
    stage instead of a 1240px slice with the rest hidden behind a scrollbar at the page bottom. */
-.content:has(> .board, > * > .board, > .tablewrap > table.deals) {
+.content:has(> .board, > * > .board, table.deals) {
   max-width: none;
 }
 /* ---------- Board ---------- */
@@ -2268,4 +2268,290 @@ label.pill-filter:has(input:focus-visible) {
   .deal-rail {
     position: static;
   }
+}
+
+/* ---------- Keys ---------- */
+kbd {
+  display: inline-block;
+  min-width: 18px;
+  padding: 0 4px;
+  border: 1px solid var(--line-strong);
+  border-radius: 4px;
+  background: var(--surface-2);
+  color: var(--muted);
+  font: inherit;
+  font-size: 12px;
+  line-height: 16px;
+  text-align: center;
+}
+.keys-hint {
+  float: right;
+}
+@media (max-width: 860px), (hover: none) {
+  .keys-hint,
+  .drawer .keys {
+    display: none;
+  }
+}
+
+/* ---------- Search from anywhere (Ctrl+K) ---------- */
+.palette-open {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  width: 100%;
+  height: 32px;
+  margin-bottom: 8px;
+  padding: 0 8px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: transparent;
+  color: var(--sidebar-muted);
+  font-size: 13px;
+  font-weight: 400;
+  cursor: pointer;
+}
+.palette-open:hover {
+  border-color: var(--line-strong);
+  color: var(--ink);
+}
+dialog.palette {
+  width: min(560px, calc(100vw - 32px));
+  margin: 12vh auto 0;
+  padding: 0;
+  border: 1px solid var(--line-strong);
+  border-radius: 8px;
+  background: var(--surface);
+  color: var(--ink);
+}
+dialog.palette::backdrop {
+  background: rgba(0, 0, 0, 0.5);
+}
+dialog.palette input[type="search"] {
+  width: 100%;
+  height: 44px;
+  padding: 0 16px;
+  border: 0;
+  border-bottom: 1px solid var(--line);
+  border-radius: 0;
+  background: transparent;
+  font-size: 14px;
+  outline: none;
+}
+dialog.palette ul {
+  list-style: none;
+  margin: 0;
+  padding: 4px;
+  max-height: 50vh;
+  overflow-y: auto;
+}
+dialog.palette li a {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 8px 12px;
+  border-radius: 6px;
+  color: var(--ink);
+  font-size: 13px;
+  text-decoration: none;
+}
+dialog.palette li[aria-selected="true"] a {
+  background: var(--surface-2);
+}
+dialog.palette li .hint,
+dialog.palette li.none {
+  color: var(--faint);
+  font-size: 12px;
+}
+dialog.palette li.none {
+  padding: 12px;
+}
+dialog.palette .keys {
+  margin: 0;
+  padding: 8px 16px;
+  border-top: 1px solid var(--line);
+  color: var(--faint);
+  font-size: 12px;
+}
+
+/* ---------- Deals list: the row in hand, ticks and the bulk bar ---------- */
+table.deals th.tick,
+table.deals td.tick {
+  width: 32px;
+  padding-right: 0;
+}
+table.deals tbody tr {
+  cursor: default;
+}
+table.deals tbody tr.active {
+  background: var(--surface-2);
+  box-shadow: inset 2px 0 0 var(--accent);
+}
+table.deals tbody tr:has(td.tick input:checked) {
+  background: color-mix(in srgb, var(--accent) 8%, var(--surface));
+}
+.bulk-bar {
+  display: none;
+  position: sticky;
+  bottom: 12px;
+  z-index: 6;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 16px;
+  margin-top: 12px;
+  padding: 8px 12px;
+  background: var(--surface-2);
+  border: 1px solid var(--line-strong);
+  border-radius: 8px;
+  font-size: 13px;
+}
+form.bulk:has(td.tick input:checked) .bulk-bar {
+  display: flex;
+}
+.bulk-count {
+  display: inline-flex;
+  gap: 8px;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+}
+.bulk-close summary {
+  color: var(--muted);
+  cursor: pointer;
+}
+.bulk-close[open] {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+/* ---------- A deal at a glance, beside the list (a sheet from the bottom on a phone) ---------- */
+.drawer {
+  position: fixed;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 20;
+  width: 360px;
+  max-width: 100vw;
+  display: grid;
+  align-content: start;
+  gap: 12px;
+  padding: 16px;
+  overflow-y: auto;
+  background: var(--surface);
+  border-left: 1px solid var(--line-strong);
+  font-weight: 400;
+}
+.drawer header {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 12px;
+}
+.drawer h2 {
+  margin: 0;
+  font-size: 16px;
+  overflow-wrap: anywhere;
+}
+.drawer h3 {
+  margin: 4px 0 0;
+}
+.drawer dl {
+  display: grid;
+  gap: 4px;
+  margin: 0;
+  font-size: 13px;
+}
+.drawer dl div {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+}
+.drawer dt {
+  color: var(--muted);
+}
+.drawer dd {
+  margin: 0;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+.drawer dd.good {
+  color: var(--good);
+}
+.drawer footer {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 4px;
+}
+.drawer .keys {
+  margin: 0;
+}
+@media (max-width: 860px) {
+  .drawer {
+    top: auto;
+    left: 0;
+    width: auto;
+    max-height: 70vh;
+    border-left: 0;
+    border-top: 1px solid var(--line-strong);
+    border-radius: 12px 12px 0 0;
+  }
+}
+
+/* ---------- Board: column figures, groups, and the fold ---------- */
+.column > header {
+  display: grid;
+  gap: 2px;
+  margin: 2px 2px 4px;
+}
+.column > header h3 {
+  margin: 0;
+}
+.column .figures {
+  margin: 0;
+  font-size: 12px;
+  color: var(--faint);
+  font-variant-numeric: tabular-nums;
+}
+.column h4.group {
+  display: flex;
+  justify-content: space-between;
+  margin: 8px 2px 0;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--muted);
+}
+.column > h4.group:first-of-type {
+  margin-top: 0;
+}
+.more-cards {
+  display: grid;
+  gap: 8px;
+}
+.more-cards[open] > summary {
+  display: none;
+}
+.more-cards > summary {
+  padding: 6px;
+  border: 1px dashed var(--line-strong);
+  border-radius: 8px;
+  color: var(--muted);
+  font-size: 12px;
+  text-align: center;
+  cursor: pointer;
+  list-style: none;
+}
+.more-cards > summary::-webkit-details-marker {
+  display: none;
+}
+.more-cards > summary:hover {
+  color: var(--ink);
+}
+a.pill-filter {
+  display: inline-flex;
+  align-items: center;
+  text-decoration: none;
 }

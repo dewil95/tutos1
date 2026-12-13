@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import type { ReactNode } from "react";
 import { currentUser, signOutUrl } from "@/server/auth";
 import { emailDryRun } from "@/server/env";
+import { CommandPalette } from "./CommandPalette";
 import { NavLinks } from "./NavLinks";
 import "./globals.css";
 
@@ -42,6 +43,7 @@ export default async function RootLayout({ children }: { children: ReactNode }) 
                   <small>Ascend Fund</small>
                 </span>
               </a>
+              <CommandPalette />
               <NavLinks />
               <div className="sidebar-foot">
                 <span
