@@ -292,6 +292,9 @@ export function sortDeals<T extends ListDeal>(deals: T[], sort: Sort, dir: "asc"
         ? ka.localeCompare(kb)
         : Number(ka) - Number(kb);
     if (cmp !== 0) return cmp * sign;
+    // Equally urgent: the one that has waited longest comes first.
+    if (sort === "attention" && Number(ka) > 0)
+      return (lastTouch(a).getTime() - lastTouch(b).getTime()) * -sign;
     // Same key: the deal with the newest movement first, so the order is stable and sensible.
     return lastTouch(b).getTime() - lastTouch(a).getTime();
   });

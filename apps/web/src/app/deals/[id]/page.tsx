@@ -23,6 +23,7 @@ import {
   offerDoubt,
 } from "@/server/lenderBoard";
 import { columnOf } from "@/server/dealList";
+import type { OfferOption } from "@mca/ai";
 import { newSince, UPDATABLE, UPDATE_BY_DEFAULT } from "@/server/submissionUpdates";
 import { nextStep } from "@/server/nextStep";
 import { latestOffer, latestReply, loggedActivityIds, repliesFor } from "@/server/replies";
@@ -356,7 +357,11 @@ export default async function DealPage({
     contractsRequested: deal.soldAmount !== null,
     submissions: thisDealSubs.map((s) => {
       const reply = replyFor(s.id);
-      const offer = offerFor(s.id)?.r.offers[0];
+      // A lender may give several options: the largest one stands for it.
+      const offer = (offerFor(s.id)?.r.offers ?? []).reduce<OfferOption | undefined>(
+        (a, b) => (!a || b.advanceAmount > a.advanceAmount ? b : a),
+        undefined,
+      );
       return {
         funder: s.funder.name,
         status: s.status,
