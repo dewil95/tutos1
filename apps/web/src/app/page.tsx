@@ -3,7 +3,9 @@ import { quietDays } from "@/server/quiet";
 import { requireUser } from "@/server/auth";
 import { READING_PLACEHOLDER } from "@/server/ascendApplication";
 import { MIN_REQUESTED_AMOUNT } from "@/server/applicationData";
+import { pipelineStats, shortMoney, type SentFile } from "@/server/pipelineStats";
 import {
+  AMOUNT_BANDS,
   CLOSED_STAGES,
   COLUMNS,
   OPEN_STAGES,
@@ -30,7 +32,7 @@ const READING_STALE_MS = 15 * 60_000;
 async function loadDeals(
   tenantId: string,
   stages: DealStage[],
-): Promise<{ deals: ListDeal[]; error: string | null }> {
+): Promise<{ deals: (ListDeal & { soldAmount: number | null })[]; error: string | null }> {
   try {
     const prisma = getPrisma();
     const rows = await prisma.deal.findMany({
@@ -93,6 +95,7 @@ async function loadDeals(
       deals: rows.map((d) => ({
         id: d.id,
         stage: d.stage,
+        soldAmount: d.soldAmount ? Number(d.soldAmount) : null,
         paperGrade: d.paperGrade,
         // A misread "$1" is no amount: it shows as "tbd", like a deal with none.
         requestedAmount:
@@ -171,15 +174,13 @@ export default async function DealsPage({ searchParams }: { searchParams: Promis
   const tests = all.filter((d) => d.isTest).length;
   const deals = params.test === "1" ? all : all.filter((d) => !d.isTest);
   const open = deals.filter((d) => d.stage !== "FUNDED" && d.stage !== "RENEWAL_ELIGIBLE");
-  const pipeline = open.reduce((a, d) => a + (d.requestedAmount ?? 0), 0);
+  const stats = pipelineStats(all, await sentFiles(user.tenantId));
   return (
     <>
       <header className="page-head">
         <div>
           <h1>Deals</h1>
-          <p>
-            {open.length} open · {money(pipeline)} requested in the pipeline
-          </p>
+          <p>{open.length} open</p>
         </div>
         <span className="row">
           <span className="view-toggle" role="group" aria-label="View">
@@ -210,10 +211,11 @@ export default async function DealsPage({ searchParams }: { searchParams: Promis
           <code>sudo bash /opt/ascend-crm/deploy/oracle/update.sh</code> (see README).
         </p>
       ) : null}
+      <Kpis stats={stats} params={params} />
       {view === "board" ? (
         <Board deals={deals} />
       ) : (
-        <List deals={deals} params={params} tenantId={user.tenantId} />
+        <List deals={deals} params={params} tenantId={user.tenantId} userId={user.id} />
       )}
       {tests ? (
         <p className="small faint list-foot">
@@ -230,15 +232,118 @@ export default async function DealsPage({ searchParams }: { searchParams: Promis
   );
 }
 
+/** Files sent in the last 60 days, for the offer rate (closed deals count too). */
+async function sentFiles(tenantId: string): Promise<SentFile[]> {
+  try {
+    return await getPrisma().submission.findMany({
+      where: {
+        deal: { tenantId, merchant: { NOT: { legalName: { startsWith: "TEST " } } } },
+        status: { notIn: ["DRAFT", "WITHDRAWN"] },
+        sentAt: { gte: new Date(Date.now() - 60 * 86_400_000) },
+      },
+      select: { status: true, sentAt: true },
+    });
+  } catch {
+    return []; // the page already says the database is not reachable
+  }
+}
+
+/** Four figures a rep acts on today; each opens the deals behind it. */
+function Kpis({ stats, params }: { stats: ReturnType<typeof pipelineStats>; params: Params }) {
+  const { offers, quiet, funded, offerRate } = stats;
+  const pct = (r: number) => `${Math.round(r * 100)}%`;
+  const change = funded.thisMonth - funded.lastMonth;
+  const points =
+    offerRate.rate !== null && offerRate.before !== null
+      ? Math.round((offerRate.rate - offerRate.before) * 100)
+      : null;
+  const on = (key: string, value: string) => (params[key] === value ? "page" : undefined);
+  return (
+    <nav className="kpis" aria-label="Today">
+      <a href="/?stage=offers&offer=1" aria-current={on("offer", "1")}>
+        <span className="label">Offers in hand</span>
+        <span className="value">{shortMoney(offers.amount)}</span>
+        <span className="note">
+          {offers.deals} deal{offers.deals === 1 ? "" : "s"} waiting on the merchant
+        </span>
+      </a>
+      <a href="/?quiet=1" aria-current={on("quiet", "1")}>
+        <span className="label">Quiet deals</span>
+        <span className="value">{quiet.total}</span>
+        <span className="note">
+          {quiet.recent} for 1 to 2 weeks · {quiet.old} longer
+        </span>
+      </a>
+      <a href="/?stage=funded" aria-current={on("stage", "funded")}>
+        <span className="label">Funded this month</span>
+        <span className="value">
+          {funded.thisMonth}
+          {funded.amount ? <span className="unit"> · {shortMoney(funded.amount)}</span> : null}
+        </span>
+        <span className={`note ${change > 0 ? "up" : change < 0 ? "down" : ""}`}>
+          {change === 0
+            ? "same as last month"
+            : `${Math.abs(change)} ${change > 0 ? "more" : "fewer"} than last month`}
+        </span>
+      </a>
+      <a href="/lenders">
+        <span className="label">Offer rate, 30 days</span>
+        <span className="value">{offerRate.rate === null ? "—" : pct(offerRate.rate)}</span>
+        <span
+          className={`note ${points && points > 0 ? "up" : points && points < 0 ? "down" : ""}`}
+        >
+          {offerRate.approved} of {offerRate.sent} files sent
+          {points === null || points === 0
+            ? ""
+            : ` · ${Math.abs(points)} pt${Math.abs(points) === 1 ? "" : "s"} ${points > 0 ? "up" : "down"}`}
+        </span>
+      </a>
+    </nav>
+  );
+}
+
+/** Where the lenders stand, as one bar: offers, still looking, declined, no reply yet. */
+function LenderBar({ l }: { l: ListDeal["lenders"] }) {
+  const looking = Math.max(0, l.replied - l.offers - l.declined);
+  const silent = Math.max(0, l.sent - l.replied);
+  const parts: [string, number, string][] = [
+    ["good", l.offers, `${l.offers} offer${l.offers === 1 ? "" : "s"}`],
+    ["wait", looking, `${looking} in review`],
+    ["bad", l.declined, `${l.declined} declined`],
+    ["none", silent, `${silent} no reply`],
+  ];
+  const title = `${l.sent} sent: ${parts
+    .filter(([, n]) => n)
+    .map(([, , text]) => text)
+    .join(", ")}`;
+  return (
+    <span className="lender-bar" title={title}>
+      <span className="bar" aria-hidden="true">
+        {parts.map(([tone, n]) =>
+          n ? <i key={tone} className={tone} style={{ flexGrow: n }} /> : null,
+        )}
+      </span>
+      <span className="num">{l.sent}</span>
+      {l.offers ? (
+        <span className="good">
+          {l.offers} offer{l.offers === 1 ? "" : "s"}
+        </span>
+      ) : null}
+    </span>
+  );
+}
+
 /** The pipeline as a table: filter by stage and rep, search, sort by any column. */
 async function List({
   deals,
   params,
   tenantId,
+  userId,
 }: {
   deals: ListDeal[];
   params: Params;
   tenantId: string;
+  userId: string;
 }) {
   const query = parseListQuery(params);
   const reps = await getPrisma().user.findMany({
@@ -251,6 +356,24 @@ async function List({
   for (const d of deals) counts[columnOf(d)]!++;
   const keep: Record<string, string> = {};
   for (const k of ["stage", "sort", "dir", "test"]) if (params[k]) keep[k] = params[k]!;
+  const noFilters = { q: null, rep: null, quiet: null, offer: null, grade: null, amount: null };
+  const views: { label: string; href: string; on: boolean }[] = [
+    {
+      label: "All deals",
+      href: href(params, { ...noFilters, attention: null }),
+      on: !query.attention && query.rep !== userId,
+    },
+    {
+      label: "My deals",
+      href: href(params, { ...noFilters, attention: null, rep: userId }),
+      on: !query.attention && query.rep === userId,
+    },
+    {
+      label: "Needs follow-up",
+      href: href(params, { ...noFilters, attention: "1" }),
+      on: query.attention,
+    },
+  ];
 
   const Th = ({ sort, children, num }: { sort: Sort; children: string; num?: boolean }) => {
     const on = query.sort === sort;
@@ -291,14 +414,30 @@ async function List({
           </a>
         ))}
       </nav>
-      <DealFilters
-        q={query.q}
-        rep={query.rep ?? ""}
-        quiet={query.quiet}
-        reps={reps}
-        keep={keep}
-        clearHref={href(params, { q: null, rep: null, quiet: null })}
-      />
+      <div className="filter-row">
+        <span className="view-toggle" role="group" aria-label="Saved views">
+          {views.map((v) => (
+            <a key={v.label} href={v.href} aria-current={v.on ? "page" : undefined}>
+              {v.label}
+            </a>
+          ))}
+        </span>
+        <DealFilters
+          values={{
+            q: query.q,
+            rep: query.rep ?? "",
+            grade: query.grade ?? "",
+            amount: query.amount ?? "",
+            quiet: query.quiet,
+            offer: query.offer,
+            attention: query.attention,
+          }}
+          reps={reps}
+          amounts={Object.entries(AMOUNT_BANDS).map(([key, b]) => ({ key, label: b.label }))}
+          keep={keep}
+          clearHref={href(params, noFilters)}
+        />
+      </div>
       {shown.length === 0 ? (
         <p className="empty">No deals match.</p>
       ) : (
@@ -355,22 +494,7 @@ async function List({
                       {d.lenders.sent === 0 ? (
                         <span className="faint">not sent</span>
                       ) : (
-                        <>
-                          <span className="num">{d.lenders.sent}</span> sent
-                          {d.lenders.replied ? (
-                            <>
-                              {" · "}
-                              <span className="num">{d.lenders.replied}</span> replied
-                            </>
-                          ) : null}
-                          {d.lenders.offers ? (
-                            <span className="good">
-                              {" · "}
-                              <span className="num">{d.lenders.offers}</span>{" "}
-                              {d.lenders.offers === 1 ? "offer" : "offers"}
-                            </span>
-                          ) : null}
-                        </>
+                        <LenderBar l={d.lenders} />
                       )}
                     </td>
                     <td className="small when">{daysIn(lastTouch(d))}</td>

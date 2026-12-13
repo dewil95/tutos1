@@ -20,7 +20,9 @@ import {
   isSettledNo,
   lenderAddresses,
   lenderGroup,
+  offerDoubt,
 } from "@/server/lenderBoard";
+import { columnOf } from "@/server/dealList";
 import { newSince, UPDATABLE, UPDATE_BY_DEFAULT } from "@/server/submissionUpdates";
 import { nextStep } from "@/server/nextStep";
 import { latestOffer, latestReply, loggedActivityIds, repliesFor } from "@/server/replies";
@@ -369,6 +371,93 @@ export default async function DealPage({
   const openSubs = ordered.filter((s) => !isSettledNo(s.status));
   const declinedSubs = ordered.filter((s) => isSettledNo(s.status));
   const declinedFor = declineSummary(declinedSubs.map((s) => s.declineReason));
+  const offerSubs = openSubs.filter((s) => s.status === "APPROVED");
+  const stipFiles = allDocuments
+    .filter((d) => d.type === "VOIDED_CHECK" || d.type === "DRIVERS_LICENSE")
+    .map((d) => ({ id: d.id, fileName: d.fileName }));
+  /** An offer as a card: the terms, what to check, and the one action. */
+  const offerCard = (s: (typeof thisDealSubs)[number]) => {
+    const offer = offerFor(s.id);
+    const reply = replyFor(s.id);
+    const [first, ...others] = offer?.r.offers ?? [];
+    const doubt = offer ? offerDoubt(offer.r, [merchantName, deal.merchant.legalName]) : null;
+    const stips = (reply?.r.stips ?? []).filter(Boolean);
+    const terms = (o: NonNullable<typeof first>) =>
+      [
+        o.factorRate,
+        o.termDays ? `${o.termDays}d` : o.numberOfPayments ? `${o.numberOfPayments} pmts` : null,
+        o.paymentAmount
+          ? `${money(o.paymentAmount)} ${o.paymentFrequency?.toLowerCase() ?? ""}`.trim()
+          : null,
+        o.commissionPoints != null ? `${o.commissionPoints} pts` : null,
+      ]
+        .filter(Boolean)
+        .join(" · ");
+    return (
+      <article className="offer-card" key={s.id}>
+        <header>
+          <strong>{s.funder.name}</strong>
+          {offer ? (
+            <span className="small faint" title={offer.a.occurredAt.toLocaleString("en-US")}>
+              {ago(offer.a.occurredAt)}
+            </span>
+          ) : null}
+        </header>
+        {first ? (
+          <>
+            <div className="amount">{money(first.advanceAmount)}</div>
+            <div className="terms">{terms(first)}</div>
+            {others.length ? (
+              <details className="more">
+                <summary className="small muted">
+                  {others.length} more option{others.length === 1 ? "" : "s"}
+                </summary>
+                <ul className="small">
+                  {others.map((o, i) => (
+                    <li key={i}>
+                      <b>{money(o.advanceAmount)}</b> {terms(o)}
+                    </li>
+                  ))}
+                </ul>
+              </details>
+            ) : null}
+          </>
+        ) : (
+          <div className="terms">
+            {reply?.r.offerInImage
+              ? "Approved: the terms are in the lender's portal."
+              : "Approved: no terms were read from the reply."}
+          </div>
+        )}
+        {stips.length ? (
+          <details className="more">
+            <summary className="small muted">
+              {stips.length} stip{stips.length === 1 ? "" : "s"} asked for
+            </summary>
+            <ul className="small">
+              {stips.map((x, i) => (
+                <li key={i}>{x}</li>
+              ))}
+            </ul>
+          </details>
+        ) : null}
+        <p className={`small check ${doubt ? "doubt" : ""}`}>
+          {doubt ? <span className="st warn">{doubt}</span> : "Read by AI"}
+          {" · "}
+          <a href="#timeline">check against the email</a>
+        </p>
+        {s.gmailThreadId ? (
+          <ContractRequestForm
+            dealId={id}
+            submissionId={s.id}
+            merchantEmail={deal.merchant.email ?? deal.merchant.owners[0]?.email ?? null}
+            offer={first ?? null}
+            stipFiles={stipFiles}
+          />
+        ) : null}
+      </article>
+    );
+  };
   const lenderRow = (s: (typeof thisDealSubs)[number]) => {
     const job = jobs.find((j) => j.dedupeKey === `send:${s.id}`);
     const reply = replyFor(s.id);
@@ -443,40 +532,6 @@ export default async function DealPage({
                   Forwarded to {reply.r.forwardedToAlternateFunder} for pricing.
                 </div>
               ) : null}
-              {offer?.r.offers.length ? (
-                <table className="offers">
-                  <tbody>
-                    {offer.r.offers.map((o, i) => (
-                      <tr key={i}>
-                        <td>{money(o.advanceAmount)}</td>
-                        <td>{o.factorRate}</td>
-                        <td>
-                          {o.paymentAmount
-                            ? `${money(o.paymentAmount)} ${o.paymentFrequency?.toLowerCase() ?? ""}`
-                            : ""}
-                        </td>
-                        <td>
-                          {o.termDays
-                            ? `${o.termDays}d`
-                            : o.numberOfPayments
-                              ? `${o.numberOfPayments} pmts`
-                              : ""}
-                        </td>
-                        <td>{o.commissionPoints !== null ? `${o.commissionPoints} pts` : ""}</td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              ) : null}
-              {offer?.r.offers.length ? (
-                <div className="muted">
-                  AI-read offer
-                  {offer.a.id !== reply.a.id
-                    ? ` from ${offer.a.occurredAt.toLocaleDateString("en-US")}`
-                    : ""}{" "}
-                  — check against the email before quoting.
-                </div>
-              ) : null}
               {reply.r.intent === "FUNDED" && reply.r.funded.requiresConfirmationReply ? (
                 <form action={confirmClawback.bind(null, id)} className="inline">
                   <input type="hidden" name="submissionId" value={s.id} />
@@ -507,17 +562,6 @@ export default async function DealPage({
               </details>
             ) : null;
           })()}
-          {s.status === "APPROVED" && s.gmailThreadId ? (
-            <ContractRequestForm
-              dealId={id}
-              submissionId={s.id}
-              merchantEmail={deal.merchant.email ?? deal.merchant.owners[0]?.email ?? null}
-              offer={offer?.r.offers[0] ?? null}
-              stipFiles={allDocuments
-                .filter((d) => d.type === "VOIDED_CHECK" || d.type === "DRIVERS_LICENSE")
-                .map((d) => ({ id: d.id, fileName: d.fileName }))}
-            />
-          ) : null}
           <details className="sent-to">
             <summary className="small faint">Sent to</summary>
             <div className="addr">
@@ -539,6 +583,11 @@ export default async function DealPage({
         name={merchantName}
         legalName={deal.merchant.legalName}
         stage={deal.stage}
+        column={columnOf({
+          stage: deal.stage,
+          signed: !!signedCopy,
+          sent: thisDealSubs.length > 0,
+        })}
         grade={deal.paperGrade}
         requested={deal.requestedAmount ? Number(deal.requestedAmount) : null}
         state={deal.merchant.state}
@@ -635,534 +684,640 @@ export default async function DealPage({
         </p>
       ) : null}
 
-      <DealTabs
-        dealId={id}
-        tabs={[
-          { key: "overview", label: "Overview", attention: openOthers.length > 0 },
-          { key: "application", label: "Application", attention: !signedCopy },
-          { key: "lenders", label: "Lenders", count: thisDealSubs.length },
-          { key: "files", label: "Files", count: allDocuments.length },
-          { key: "scrub", label: "Bank scrub" },
-          { key: "timeline", label: "Timeline", count: activities.length },
-        ]}
-      >
-        <div data-tab="overview">
-          {otherDeals.length ? (
-            <section className="panel other-deals">
-              <h2>
-                This business has {otherDeals.length} other deal{otherDeals.length === 1 ? "" : "s"}
-                {openOthers.length ? ` (${openOthers.length} open)` : ""}
-              </h2>
-              <ul className="small">
-                {otherDeals.map((d) => (
-                  <li key={d.id} className="row">
-                    <a href={`/deals/${d.id}`}>{d.merchant.dba ?? d.merchant.legalName}</a>
-                    <span className="muted">
-                      · {d.stage.replace(/_/g, " ").toLowerCase()} · started{" "}
-                      {d.createdAt.toLocaleDateString("en-US")}
-                      {d.requestedAmount ? ` · ${money(Number(d.requestedAmount))}` : ""}
-                    </span>
-                    {!["DEAD", "DECLINED", "FUNDED"].includes(d.stage) ? (
-                      <form action={closeDeal.bind(null, d.id)} className="inline">
-                        <input type="hidden" name="reason" value="duplicate" />
-                        <input type="hidden" name="note" value={`Duplicate of deal ${id}`} />
-                        <button type="submit">Close that one as a duplicate</button>
-                      </form>
-                    ) : null}
-                    {JOINABLE_STAGES.includes(d.stage) && thisDealSubs.length === 0 ? (
-                      <form action={mergeIntoDeal.bind(null, id)} className="inline">
-                        <input type="hidden" name="targetId" value={d.id} />
-                        <button
-                          type="submit"
-                          title="Moves this deal's files and emails to that deal and closes this one"
-                        >
-                          Move this deal&apos;s files there
-                        </button>
-                      </form>
-                    ) : null}
-                  </li>
-                ))}
-              </ul>
-              <p className="small muted">
-                Same business by EIN or by record. Lenders are never sent the same merchant twice.
-              </p>
-            </section>
-          ) : null}
-
-          <MerchantPanel deal={deal} merchant={deal.merchant} owners={deal.merchant.owners} />
-
-          {whatsapp ? (
-            <WhatsAppPanel
-              dealId={id}
-              conv={whatsapp}
-              messages={whatsapp.messages}
-              source={
-                allDocuments.find(
-                  (d) => d.id === (whatsapp.fieldState as { sourceDocId?: string }).sourceDocId,
-                ) ?? null
-              }
-              signature={signature}
-            />
-          ) : null}
-        </div>
-        <div data-tab="application">
-          <AscendApplicationPanel
+      <div className="deal-layout">
+        <div className="deal-main">
+          <DealTabs
             dealId={id}
-            draft={application.draft}
-            pii={application.pii}
-            ownerIds={application.owners.map((o) => o.id)}
-            missing={missing}
-            source={sourceApp}
-            signed={signedCopy}
-            reading={reading}
-            signLink={
-              flash.signlink
-                ? `${process.env.APP_URL ?? ""}/application/${encodeURIComponent(flash.signlink)}`
-                : null
-            }
-            signLinkEmailed={flash.emailed ?? null}
-            signHere={signHere}
-            signedAtUpload={signedAtUpload?.at ?? null}
-          />
-        </div>
-        <div data-tab="lenders">
-          <section className="panel" id="lenders">
-            <h2>Lender status</h2>
-            {thisDealSubs.length === 0 ? (
-              <p className="empty">Not sent to any lender yet.</p>
-            ) : null}
-            {thisDealSubs.length && asList(tenant.teamCc).length ? (
-              <p className="small faint">
-                Every send also copies the team: {asList(tenant.teamCc).join(", ")}
-              </p>
-            ) : null}
-            {openSubs.length ? (
-              <div className="tablewrap">
-                <table className="grid lender-board">
-                  <thead>
-                    <tr>
-                      <th>Lender</th>
-                      <th>Status</th>
-                      <th>Reply</th>
-                      <th>Sent</th>
-                    </tr>
-                  </thead>
-                  <tbody>{openSubs.map(lenderRow)}</tbody>
-                </table>
-              </div>
-            ) : null}
-            {declinedSubs.length ? (
-              <details className="declined-group" open={openSubs.length === 0}>
-                <summary>
-                  <span className="st bad">Declined {declinedSubs.length}</span>
-                  <span className="small muted">
-                    {declinedFor.map((k) => `${k.label} ${k.count}`).join(" · ")}
-                  </span>
-                </summary>
-                <div className="tablewrap">
-                  <table className="grid lender-board">
-                    <tbody>{declinedSubs.map(lenderRow)}</tbody>
-                  </table>
-                </div>
-              </details>
-            ) : null}
-            {updatable.length ? (
-              <details className="send-update" open={newFiles.length > 0}>
-                <summary>
-                  Send updated files to these lenders
-                  {newFiles.length ? (
-                    <span className="tag attention">
-                      {newFiles.length} new file{newFiles.length === 1 ? "" : "s"} since the last
-                      send
-                    </span>
-                  ) : null}
-                </summary>
-                <form action={sendUpdate.bind(null, id)} className="cols">
-                  <div>
-                    <h3>Lenders</h3>
-                    <ul className="files">
-                      {updatable.map((s) => (
-                        <li key={s.id}>
-                          <label>
-                            <input
-                              type="checkbox"
-                              name="submissionIds"
-                              value={s.id}
-                              defaultChecked={UPDATE_BY_DEFAULT.includes(s.status)}
-                            />{" "}
-                            {s.funder.name}
-                          </label>{" "}
-                          <span className={`pill ${s.status.toLowerCase()}`}>
-                            {s.status.replace(/_/g, " ").toLowerCase()}
-                          </span>
-                        </li>
-                      ))}
-                    </ul>
-                    <p className="small muted">
-                      Each lender gets its own reply on the thread the deal went out on, to the same
-                      To and CC. Lenders that declined are unticked; tick one to ask it to look
-                      again.
-                    </p>
+            tabs={[
+              { key: "overview", label: "Overview", attention: openOthers.length > 0 },
+              { key: "application", label: "Application", attention: !signedCopy },
+              { key: "lenders", label: "Lenders", count: thisDealSubs.length },
+              { key: "files", label: "Files", count: allDocuments.length },
+              { key: "scrub", label: "Bank scrub" },
+              { key: "timeline", label: "Timeline", count: activities.length },
+            ]}
+          >
+            <div data-tab="overview">
+              {otherDeals.length ? (
+                <section className="panel other-deals">
+                  <h2>
+                    This business has {otherDeals.length} other deal
+                    {otherDeals.length === 1 ? "" : "s"}
+                    {openOthers.length ? ` (${openOthers.length} open)` : ""}
+                  </h2>
+                  <ul className="small">
+                    {otherDeals.map((d) => (
+                      <li key={d.id} className="row">
+                        <a href={`/deals/${d.id}`}>{d.merchant.dba ?? d.merchant.legalName}</a>
+                        <span className="muted">
+                          · {d.stage.replace(/_/g, " ").toLowerCase()} · started{" "}
+                          {d.createdAt.toLocaleDateString("en-US")}
+                          {d.requestedAmount ? ` · ${money(Number(d.requestedAmount))}` : ""}
+                        </span>
+                        {!["DEAD", "DECLINED", "FUNDED"].includes(d.stage) ? (
+                          <form action={closeDeal.bind(null, d.id)} className="inline">
+                            <input type="hidden" name="reason" value="duplicate" />
+                            <input type="hidden" name="note" value={`Duplicate of deal ${id}`} />
+                            <button type="submit">Close that one as a duplicate</button>
+                          </form>
+                        ) : null}
+                        {JOINABLE_STAGES.includes(d.stage) && thisDealSubs.length === 0 ? (
+                          <form action={mergeIntoDeal.bind(null, id)} className="inline">
+                            <input type="hidden" name="targetId" value={d.id} />
+                            <button
+                              type="submit"
+                              title="Moves this deal's files and emails to that deal and closes this one"
+                            >
+                              Move this deal&apos;s files there
+                            </button>
+                          </form>
+                        ) : null}
+                      </li>
+                    ))}
+                  </ul>
+                  <p className="small muted">
+                    Same business by EIN or by record. Lenders are never sent the same merchant
+                    twice.
+                  </p>
+                </section>
+              ) : null}
+
+              <MerchantPanel deal={deal} merchant={deal.merchant} owners={deal.merchant.owners} />
+
+              {whatsapp ? (
+                <WhatsAppPanel
+                  dealId={id}
+                  conv={whatsapp}
+                  messages={whatsapp.messages}
+                  source={
+                    allDocuments.find(
+                      (d) => d.id === (whatsapp.fieldState as { sourceDocId?: string }).sourceDocId,
+                    ) ?? null
+                  }
+                  signature={signature}
+                />
+              ) : null}
+            </div>
+            <div data-tab="application">
+              <AscendApplicationPanel
+                dealId={id}
+                draft={application.draft}
+                pii={application.pii}
+                ownerIds={application.owners.map((o) => o.id)}
+                missing={missing}
+                source={sourceApp}
+                signed={signedCopy}
+                reading={reading}
+                signLink={
+                  flash.signlink
+                    ? `${process.env.APP_URL ?? ""}/application/${encodeURIComponent(flash.signlink)}`
+                    : null
+                }
+                signLinkEmailed={flash.emailed ?? null}
+                signHere={signHere}
+                signedAtUpload={signedAtUpload?.at ?? null}
+              />
+            </div>
+            <div data-tab="lenders">
+              <section className="panel" id="lenders">
+                <h2>Lender status</h2>
+                {thisDealSubs.length === 0 ? (
+                  <p className="empty">Not sent to any lender yet.</p>
+                ) : null}
+                {thisDealSubs.length && asList(tenant.teamCc).length ? (
+                  <p className="small faint">
+                    Every send also copies the team: {asList(tenant.teamCc).join(", ")}
+                  </p>
+                ) : null}
+                {offerSubs.length ? (
+                  <div className="offer-cards">{offerSubs.map(offerCard)}</div>
+                ) : null}
+                {openSubs.length ? (
+                  <div className="tablewrap">
+                    <table className="grid lender-board">
+                      <thead>
+                        <tr>
+                          <th>Lender</th>
+                          <th>Status</th>
+                          <th>Reply</th>
+                          <th>Sent</th>
+                        </tr>
+                      </thead>
+                      <tbody>{openSubs.map(lenderRow)}</tbody>
+                    </table>
                   </div>
+                ) : null}
+                {declinedSubs.length ? (
+                  <details className="declined-group" open={openSubs.length === 0}>
+                    <summary>
+                      <span className="st bad">Declined {declinedSubs.length}</span>
+                      <span className="small muted">
+                        {declinedFor.map((k) => `${k.label} ${k.count}`).join(" · ")}
+                      </span>
+                    </summary>
+                    <div className="tablewrap">
+                      <table className="grid lender-board">
+                        <tbody>{declinedSubs.map(lenderRow)}</tbody>
+                      </table>
+                    </div>
+                  </details>
+                ) : null}
+                {updatable.length ? (
+                  <details className="send-update" open={newFiles.length > 0}>
+                    <summary>
+                      Send updated files to these lenders
+                      {newFiles.length ? (
+                        <span className="tag attention">
+                          {newFiles.length} new file{newFiles.length === 1 ? "" : "s"} since the
+                          last send
+                        </span>
+                      ) : null}
+                    </summary>
+                    <form action={sendUpdate.bind(null, id)} className="cols">
+                      <div>
+                        <h3>Lenders</h3>
+                        <ul className="files">
+                          {updatable.map((s) => (
+                            <li key={s.id}>
+                              <label>
+                                <input
+                                  type="checkbox"
+                                  name="submissionIds"
+                                  value={s.id}
+                                  defaultChecked={UPDATE_BY_DEFAULT.includes(s.status)}
+                                />{" "}
+                                {s.funder.name}
+                              </label>{" "}
+                              <span className={`pill ${s.status.toLowerCase()}`}>
+                                {s.status.replace(/_/g, " ").toLowerCase()}
+                              </span>
+                            </li>
+                          ))}
+                        </ul>
+                        <p className="small muted">
+                          Each lender gets its own reply on the thread the deal went out on, to the
+                          same To and CC. Lenders that declined are unticked; tick one to ask it to
+                          look again.
+                        </p>
+                      </div>
+                      <div>
+                        <h3>Files</h3>
+                        <ul className="files">
+                          {documents.map((d) => (
+                            <li key={d.id}>
+                              <label>
+                                <input
+                                  type="checkbox"
+                                  name="updateDocumentIds"
+                                  value={d.id}
+                                  defaultChecked={newFiles.some((n) => n.id === d.id)}
+                                />{" "}
+                                {d.fileName}
+                              </label>{" "}
+                              <span className="small muted">
+                                {label(d.type)} · added {d.createdAt.toLocaleDateString("en-US")}
+                              </span>
+                            </li>
+                          ))}
+                        </ul>
+                        <label className="field">
+                          <span>Note to the lenders (optional)</span>
+                          <textarea
+                            name="updateNote"
+                            rows={2}
+                            placeholder="e.g. November statement and month-to-date attached."
+                          />
+                        </label>
+                        <SubmitButton busy="Sending…">Send the update</SubmitButton>
+                      </div>
+                    </form>
+                  </details>
+                ) : null}
+              </section>
+
+              <form action={sendToLenders.bind(null, id)} className="panel" id="ship">
+                <h2>Ship the file</h2>
+                {!signedCopy ? (
+                  <p className="notice warn">
+                    Ascend application not signed yet. Download it in{" "}
+                    <a href="#ascend-application">Ascend application</a>, have the merchant sign it,
+                    then upload the signed copy so it goes to lenders.
+                  </p>
+                ) : null}
+                <div className="cols ship-top">
                   <div>
-                    <h3>Files</h3>
+                    <h3>1. Files from Google Drive</h3>
+                    {documents.length === 0 ? (
+                      <p className="empty">
+                        No files yet. Upload below, or have the merchant email them to{" "}
+                        {tenant.fromAddress ?? "the funding inbox"} — the inbox check files them
+                        here automatically.
+                      </p>
+                    ) : null}
                     <ul className="files">
                       {documents.map((d) => (
                         <li key={d.id}>
                           <label>
                             <input
                               type="checkbox"
-                              name="updateDocumentIds"
+                              name="documentIds"
                               value={d.id}
-                              defaultChecked={newFiles.some((n) => n.id === d.id)}
+                              defaultChecked={preselected.has(d.id)}
                             />{" "}
                             {d.fileName}
                           </label>{" "}
                           <span className="small muted">
-                            {label(d.type)} · added {d.createdAt.toLocaleDateString("en-US")}
-                          </span>
+                            {label(d.type)} · {kb(d.sizeBytes)} · via{" "}
+                            {d.uploadedVia.replace("_", " ")}
+                          </span>{" "}
+                          {repeats.has(d.id) ? (
+                            <span className="tag attention" title="Same account and period">
+                              Same statement as {repeats.get(d.id)}
+                            </span>
+                          ) : null}{" "}
+                          {d.driveWebViewLink ? (
+                            <a
+                              className="small"
+                              href={d.driveWebViewLink}
+                              target="_blank"
+                              rel="noreferrer"
+                            >
+                              open
+                            </a>
+                          ) : null}
                         </li>
                       ))}
                     </ul>
+
+                    <h3>2. Message to lenders (email body)</h3>
+                    {flash.shop ? (
+                      <p className="notice ok">
+                        Write the balances of the merchant&apos;s current lenders, tick the lenders
+                        and send.
+                      </p>
+                    ) : null}
                     <label className="field">
-                      <span>Note to the lenders (optional)</span>
+                      <span>
+                        Balances of current lenders, one per line (<code>Lender: $balance</code>,
+                        e.g. <code>DLP Funding: $29,081</code>)
+                      </span>
                       <textarea
-                        name="updateNote"
-                        rows={2}
-                        placeholder="e.g. November statement and month-to-date attached."
+                        name="positions"
+                        rows={4}
+                        className="mono"
+                        defaultValue={positionsToText(positions)}
                       />
                     </label>
-                    <SubmitButton busy="Sending…">Send the update</SubmitButton>
+                    <label className="field">
+                      Note (optional, e.g. industry or why revenue dipped)
+                      <textarea name="note" rows={2} defaultValue={deal.submissionNote ?? ""} />
+                    </label>
                   </div>
-                </form>
-              </details>
-            ) : null}
-          </section>
+                </div>
 
-          <form action={sendToLenders.bind(null, id)} className="panel" id="ship">
-            <h2>Ship the file</h2>
-            {!signedCopy ? (
-              <p className="notice warn">
-                Ascend application not signed yet. Download it in{" "}
-                <a href="#ascend-application">Ascend application</a>, have the merchant sign it,
-                then upload the signed copy so it goes to lenders.
-              </p>
-            ) : null}
-            <div className="cols ship-top">
-              <div>
-                <h3>1. Files from Google Drive</h3>
-                {documents.length === 0 ? (
-                  <p className="empty">
-                    No files yet. Upload below, or have the merchant email them to{" "}
-                    {tenant.fromAddress ?? "the funding inbox"} — the inbox check files them here
-                    automatically.
-                  </p>
-                ) : null}
-                <ul className="files">
-                  {documents.map((d) => (
-                    <li key={d.id}>
-                      <label>
-                        <input
-                          type="checkbox"
-                          name="documentIds"
-                          value={d.id}
-                          defaultChecked={preselected.has(d.id)}
-                        />{" "}
-                        {d.fileName}
-                      </label>{" "}
-                      <span className="small muted">
-                        {label(d.type)} · {kb(d.sizeBytes)} · via {d.uploadedVia.replace("_", " ")}
-                      </span>{" "}
-                      {repeats.has(d.id) ? (
-                        <span className="tag attention" title="Same account and period">
-                          Same statement as {repeats.get(d.id)}
+                <div className="ship-lenders">
+                  <div>
+                    <h3>3. Lenders — one separate email each</h3>
+                    <p className="small muted">
+                      The top 5 recommended are ticked; untick or add as you like. One separate
+                      email each: To = the lender&apos;s first address · CC = its other addresses +
+                      team ({asList(tenant.teamCc).join(", ") || "none"}) · never BCC
+                    </p>
+                    <p className="small match-basis">
+                      <strong>Matched on:</strong> {basis.known.join(" · ")}.
+                      {basis.missing.length ? (
+                        <span className="warn">
+                          {" "}
+                          Not known yet: {basis.missing.join(", ")}
+                          {basis.missing.includes("monthly revenue") ||
+                          basis.missing.includes("grade")
+                            ? " (run the bank scrub for a sharper match)"
+                            : ""}
+                          .
                         </span>
-                      ) : null}{" "}
-                      {d.driveWebViewLink ? (
-                        <a
-                          className="small"
-                          href={d.driveWebViewLink}
-                          target="_blank"
-                          rel="noreferrer"
-                        >
-                          open
-                        </a>
                       ) : null}
-                    </li>
-                  ))}
-                </ul>
-
-                <h3>2. Message to lenders (email body)</h3>
-                {flash.shop ? (
-                  <p className="notice ok">
-                    Write the balances of the merchant&apos;s current lenders, tick the lenders and
-                    send.
-                  </p>
-                ) : null}
-                <label className="field">
-                  <span>
-                    Balances of current lenders, one per line (<code>Lender: $balance</code>, e.g.{" "}
-                    <code>DLP Funding: $29,081</code>)
-                  </span>
-                  <textarea
-                    name="positions"
-                    rows={4}
-                    className="mono"
-                    defaultValue={positionsToText(positions)}
-                  />
-                </label>
-                <label className="field">
-                  Note (optional, e.g. industry or why revenue dipped)
-                  <textarea name="note" rows={2} defaultValue={deal.submissionNote ?? ""} />
-                </label>
-              </div>
-            </div>
-
-            <div className="ship-lenders">
-              <div>
-                <h3>3. Lenders — one separate email each</h3>
-                <p className="small muted">
-                  The top 5 recommended are ticked; untick or add as you like. One separate email
-                  each: To = the lender&apos;s first address · CC = its other addresses + team (
-                  {asList(tenant.teamCc).join(", ") || "none"}) · never BCC
-                </p>
-                <p className="small match-basis">
-                  <strong>Matched on:</strong> {basis.known.join(" · ")}.
-                  {basis.missing.length ? (
-                    <span className="warn">
-                      {" "}
-                      Not known yet: {basis.missing.join(", ")}
-                      {basis.missing.includes("monthly revenue") || basis.missing.includes("grade")
-                        ? " (run the bank scrub for a sharper match)"
-                        : ""}
-                      .
-                    </span>
-                  ) : null}
-                </p>
-                <SelectTopLenders />
-                <ul className="lenders">
-                  {shown.map((row) => (
-                    <LenderItem
-                      key={row.funder.id}
-                      row={row}
-                      checked={recommended.has(row.funder.id)}
-                      insight={insightLine(insights.get(row.funder.id))}
-                    />
-                  ))}
-                </ul>
-                {rest.length ? (
-                  <details className="lenders-rest">
-                    <summary className="small muted">
-                      Outside appetite or already sent ({rest.length})
-                    </summary>
+                    </p>
+                    <SelectTopLenders />
                     <ul className="lenders">
-                      {rest.map((row) => (
+                      {shown.map((row) => (
                         <LenderItem
                           key={row.funder.id}
                           row={row}
-                          checked={false}
+                          checked={recommended.has(row.funder.id)}
                           insight={insightLine(insights.get(row.funder.id))}
                         />
                       ))}
                     </ul>
-                  </details>
-                ) : null}
-              </div>
-            </div>
-            <div className="ship-actions">
-              <SubmitButton busy="Sending…">Send to selected lenders</SubmitButton>{" "}
-              <span className="small muted">
-                Subject: &quot;New Deal Submission - {merchantName}&quot;. Packages over 18 MB go as
-                Drive links shared only with that lender.
-              </span>
-            </div>
-            <p>
-              <button type="submit" formAction={analyseDealStatements.bind(null, id)}>
-                Re-run bank scrub on checked statements
-              </button>{" "}
-              <label className="check small">
-                <input type="checkbox" name="reread" value="yes" /> read the files again (AI)
-              </label>{" "}
-              <span className="small muted">
-                Statements are scrubbed automatically on arrival. Without the tick, the scrub is
-                recomputed from what was already read, at no AI cost.
-              </span>
-            </p>
-          </form>
-        </div>
-        <div data-tab="files">
-          <section className="panel" id="files">
-            <h2>Files</h2>
-            {allDocuments.length === 0 ? (
-              <p className="empty">
-                No files yet. Upload below, or have the merchant email them to{" "}
-                {tenant.fromAddress ?? "the funding inbox"}.
-              </p>
-            ) : (
-              <div className="tablewrap">
-                <table className="grid files-table">
-                  <thead>
-                    <tr>
-                      <th>File</th>
-                      <th>Type</th>
-                      <th>Statement</th>
-                      <th className="num">Size</th>
-                      <th>From</th>
-                      <th>Added</th>
-                      <th>Notes</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {[...allDocuments]
-                      .sort((x, y) => y.createdAt.getTime() - x.createdAt.getTime())
-                      .map((d) => {
-                        const sentTo = thisDealSubs.filter(
-                          (sub) =>
-                            sub.status !== "DRAFT" && asList(sub.packageDocumentIds).includes(d.id),
-                        ).length;
-                        return (
-                          <tr key={d.id}>
-                            <td className="file-name">
-                              {d.driveWebViewLink ? (
-                                <a href={d.driveWebViewLink} target="_blank" rel="noreferrer">
-                                  {d.fileName}
-                                </a>
-                              ) : (
-                                d.fileName
-                              )}
-                            </td>
-                            <td>
-                              <TypeSelect
-                                action={relabelDocument.bind(null, id)}
-                                documentId={d.id}
-                                type={d.type}
-                                types={DOC_TYPES.map((t) => ({ value: t, label: label(t) }))}
-                              />
-                            </td>
-                            <td className="small">
-                              {d.periodStart && d.periodEnd ? (
-                                <>
-                                  {day(d.periodStart)} – {day(d.periodEnd)}
-                                  {d.accountLast4 ? (
-                                    <span className="faint"> · ••{d.accountLast4}</span>
-                                  ) : null}
-                                </>
-                              ) : (
-                                <span className="faint">—</span>
-                              )}
-                            </td>
-                            <td className="num small">{kb(d.sizeBytes)}</td>
-                            <td className="small">{d.uploadedVia.replace(/_/g, " ")}</td>
-                            <td className="small when">{day(d.createdAt)}</td>
-                            <td>
-                              <span className="flags">
-                                {sentTo ? (
-                                  <span className="tag">
-                                    Sent to {sentTo} lender{sentTo === 1 ? "" : "s"}
-                                  </span>
-                                ) : null}
-                                {repeats.has(d.id) ? (
-                                  <span className="tag attention" title="Same account and period">
-                                    Same statement as {repeats.get(d.id)}
-                                  </span>
-                                ) : null}
-                                {d.watermarked ? (
-                                  <span
-                                    className="tag attention"
-                                    title={d.watermarkReason ?? undefined}
-                                  >
-                                    Watermarked
-                                  </span>
-                                ) : null}
-                                {(d.fraudFlags as { scanReader?: unknown } | null)?.scanReader ? (
-                                  <span
-                                    className="tag"
-                                    title="A scan or photo: read to text on the server first, then by the AI"
-                                  >
-                                    Scan, read with OCR
-                                  </span>
-                                ) : null}
-                                {d.internalOnly ? (
-                                  <span className="tag" title="Never sent to a lender">
-                                    Team only
-                                  </span>
-                                ) : null}
-                              </span>
-                            </td>
-                          </tr>
-                        );
-                      })}
-                  </tbody>
-                </table>
-              </div>
-            )}
-            <h3>Add files</h3>
-            <form action={uploadFiles.bind(null, id)} className="row">
-              <SizedFileInput
-                name="files"
-                multiple
-                accept=".pdf,.png,.jpg,.jpeg,.heic,.docx,.xlsx,.csv"
-              />
-              <select name="type" defaultValue="">
-                <option value="">Detect from file name</option>
-                {DOC_TYPES.map((t) => (
-                  <option key={t} value={t}>
-                    {label(t)}
-                  </option>
-                ))}
-              </select>
-              <button type="submit">Upload to Drive</button>
-            </form>
-            <p className="small muted">
-              Up to 24 MB per upload. Larger files: email them to the funding inbox. To send files
-              to lenders, tick them on the Lenders tab.
-            </p>
-          </section>
-        </div>
-        <div data-tab="scrub">
-          <BankScrubPanel
-            dealId={id}
-            analysis={analysis}
-            pending={pendingStatements}
-            unreadable={unreadable}
-            error={scrubError}
-          />
-
-          <RiskReportPanel
-            dealId={id}
-            report={deal.riskReport}
-            pdfLink={riskPdf?.driveWebViewLink ?? null}
-            hasScrub={Boolean(analysis?.scrub)}
-            error={riskError}
-          />
-        </div>
-        <div data-tab="timeline">
-          <details className="panel" id="timeline" open>
-            <summary>
-              <h2>Timeline</h2>
-              <span className="small muted">
-                {activities.length === 0
-                  ? "No emails yet."
-                  : `${activities.length} email${activities.length === 1 ? "" : "s"} on this deal, newest first.`}
-              </span>
-            </summary>
-            <ul className="timeline">
-              {activities.map((a) => (
-                <li key={a.id} className={a.direction === "INBOUND" ? "inbound" : ""}>
+                    {rest.length ? (
+                      <details className="lenders-rest">
+                        <summary className="small muted">
+                          Outside appetite or already sent ({rest.length})
+                        </summary>
+                        <ul className="lenders">
+                          {rest.map((row) => (
+                            <LenderItem
+                              key={row.funder.id}
+                              row={row}
+                              checked={false}
+                              insight={insightLine(insights.get(row.funder.id))}
+                            />
+                          ))}
+                        </ul>
+                      </details>
+                    ) : null}
+                  </div>
+                </div>
+                <div className="ship-actions">
+                  <SubmitButton busy="Sending…">Send to selected lenders</SubmitButton>{" "}
                   <span className="small muted">
-                    {a.occurredAt.toLocaleString("en-US")} · {a.direction.toLowerCase()} ·{" "}
-                    {a.fromAddress ?? ""}
+                    Subject: &quot;New Deal Submission - {merchantName}&quot;. Packages over 18 MB
+                    go as Drive links shared only with that lender.
                   </span>
-                  <div>{a.subject}</div>
-                  {a.aiSummary ? (
-                    <div className="small">{(a.aiSummary as unknown as FunderReply).summary}</div>
-                  ) : null}
-                </li>
-              ))}
-            </ul>
-          </details>
+                </div>
+                <p>
+                  <button type="submit" formAction={analyseDealStatements.bind(null, id)}>
+                    Re-run bank scrub on checked statements
+                  </button>{" "}
+                  <label className="check small">
+                    <input type="checkbox" name="reread" value="yes" /> read the files again (AI)
+                  </label>{" "}
+                  <span className="small muted">
+                    Statements are scrubbed automatically on arrival. Without the tick, the scrub is
+                    recomputed from what was already read, at no AI cost.
+                  </span>
+                </p>
+              </form>
+            </div>
+            <div data-tab="files">
+              <section className="panel" id="files">
+                <h2>Files</h2>
+                {allDocuments.length === 0 ? (
+                  <p className="empty">
+                    No files yet. Upload below, or have the merchant email them to{" "}
+                    {tenant.fromAddress ?? "the funding inbox"}.
+                  </p>
+                ) : (
+                  <div className="tablewrap">
+                    <table className="grid files-table">
+                      <thead>
+                        <tr>
+                          <th>File</th>
+                          <th>Type</th>
+                          <th>Statement</th>
+                          <th className="num">Size</th>
+                          <th>From</th>
+                          <th>Added</th>
+                          <th>Notes</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {[...allDocuments]
+                          .sort((x, y) => y.createdAt.getTime() - x.createdAt.getTime())
+                          .map((d) => {
+                            const sentTo = thisDealSubs.filter(
+                              (sub) =>
+                                sub.status !== "DRAFT" &&
+                                asList(sub.packageDocumentIds).includes(d.id),
+                            ).length;
+                            return (
+                              <tr key={d.id}>
+                                <td className="file-name">
+                                  {d.driveWebViewLink ? (
+                                    <a href={d.driveWebViewLink} target="_blank" rel="noreferrer">
+                                      {d.fileName}
+                                    </a>
+                                  ) : (
+                                    d.fileName
+                                  )}
+                                </td>
+                                <td>
+                                  <TypeSelect
+                                    action={relabelDocument.bind(null, id)}
+                                    documentId={d.id}
+                                    type={d.type}
+                                    types={DOC_TYPES.map((t) => ({ value: t, label: label(t) }))}
+                                  />
+                                </td>
+                                <td className="small">
+                                  {d.periodStart && d.periodEnd ? (
+                                    <>
+                                      {day(d.periodStart)} – {day(d.periodEnd)}
+                                      {d.accountLast4 ? (
+                                        <span className="faint"> · ••{d.accountLast4}</span>
+                                      ) : null}
+                                    </>
+                                  ) : (
+                                    <span className="faint">—</span>
+                                  )}
+                                </td>
+                                <td className="num small">{kb(d.sizeBytes)}</td>
+                                <td className="small">{d.uploadedVia.replace(/_/g, " ")}</td>
+                                <td className="small when">{day(d.createdAt)}</td>
+                                <td>
+                                  <span className="flags">
+                                    {sentTo ? (
+                                      <span className="tag">
+                                        Sent to {sentTo} lender{sentTo === 1 ? "" : "s"}
+                                      </span>
+                                    ) : null}
+                                    {repeats.has(d.id) ? (
+                                      <span
+                                        className="tag attention"
+                                        title="Same account and period"
+                                      >
+                                        Same statement as {repeats.get(d.id)}
+                                      </span>
+                                    ) : null}
+                                    {d.watermarked ? (
+                                      <span
+                                        className="tag attention"
+                                        title={d.watermarkReason ?? undefined}
+                                      >
+                                        Watermarked
+                                      </span>
+                                    ) : null}
+                                    {(d.fraudFlags as { scanReader?: unknown } | null)
+                                      ?.scanReader ? (
+                                      <span
+                                        className="tag"
+                                        title="A scan or photo: read to text on the server first, then by the AI"
+                                      >
+                                        Scan, read with OCR
+                                      </span>
+                                    ) : null}
+                                    {d.internalOnly ? (
+                                      <span className="tag" title="Never sent to a lender">
+                                        Team only
+                                      </span>
+                                    ) : null}
+                                  </span>
+                                </td>
+                              </tr>
+                            );
+                          })}
+                      </tbody>
+                    </table>
+                  </div>
+                )}
+                <h3>Add files</h3>
+                <form action={uploadFiles.bind(null, id)} className="row">
+                  <SizedFileInput
+                    name="files"
+                    multiple
+                    accept=".pdf,.png,.jpg,.jpeg,.heic,.docx,.xlsx,.csv"
+                  />
+                  <select name="type" defaultValue="">
+                    <option value="">Detect from file name</option>
+                    {DOC_TYPES.map((t) => (
+                      <option key={t} value={t}>
+                        {label(t)}
+                      </option>
+                    ))}
+                  </select>
+                  <button type="submit">Upload to Drive</button>
+                </form>
+                <p className="small muted">
+                  Up to 24 MB per upload. Larger files: email them to the funding inbox. To send
+                  files to lenders, tick them on the Lenders tab.
+                </p>
+              </section>
+            </div>
+            <div data-tab="scrub">
+              <BankScrubPanel
+                dealId={id}
+                analysis={analysis}
+                pending={pendingStatements}
+                unreadable={unreadable}
+                error={scrubError}
+              />
+
+              <RiskReportPanel
+                dealId={id}
+                report={deal.riskReport}
+                pdfLink={riskPdf?.driveWebViewLink ?? null}
+                hasScrub={Boolean(analysis?.scrub)}
+                error={riskError}
+              />
+            </div>
+            <div data-tab="timeline">
+              <details className="panel" id="timeline" open>
+                <summary>
+                  <h2>Timeline</h2>
+                  <span className="small muted">
+                    {activities.length === 0
+                      ? "No emails yet."
+                      : `${activities.length} email${activities.length === 1 ? "" : "s"} on this deal, newest first.`}
+                  </span>
+                </summary>
+                <ul className="timeline">
+                  {activities.map((a) => (
+                    <li key={a.id} className={a.direction === "INBOUND" ? "inbound" : ""}>
+                      <span className="small muted">
+                        {a.occurredAt.toLocaleString("en-US")} · {a.direction.toLowerCase()} ·{" "}
+                        {a.fromAddress ?? ""}
+                      </span>
+                      <div>{a.subject}</div>
+                      {a.aiSummary ? (
+                        <div className="small">
+                          {(a.aiSummary as unknown as FunderReply).summary}
+                        </div>
+                      ) : null}
+                    </li>
+                  ))}
+                </ul>
+              </details>
+            </div>
+          </DealTabs>
         </div>
-      </DealTabs>
+        <aside className="deal-rail" aria-label="Deal at a glance">
+          <section>
+            <h3>Merchant</h3>
+            <dl>
+              <div>
+                <dt>Monthly revenue</dt>
+                <dd>
+                  {profile.avgMonthlyTrueRevenue !== null
+                    ? money(profile.avgMonthlyTrueRevenue)
+                    : "not scrubbed"}
+                </dd>
+              </div>
+              <div>
+                <dt>Positions</dt>
+                <dd>{profile.existingPositions}</dd>
+              </div>
+              <div>
+                <dt>In business</dt>
+                <dd>
+                  {profile.timeInBusinessMonths === null
+                    ? "—"
+                    : profile.timeInBusinessMonths >= 24
+                      ? `${Math.floor(profile.timeInBusinessMonths / 12)} years`
+                      : `${profile.timeInBusinessMonths} months`}
+                </dd>
+              </div>
+              {metrics ? (
+                <div>
+                  <dt>Average balance</dt>
+                  <dd>{money(metrics.avgDailyBalance)}</dd>
+                </div>
+              ) : null}
+              {(profile.weakSpots ?? []).map((w) => (
+                <div key={w.kind} className="wide">
+                  <dd>
+                    <span className="st warn">{w.detail}</span>
+                  </dd>
+                </div>
+              ))}
+            </dl>
+          </section>
+          {thisDealSubs.length ? (
+            <section>
+              <h3>Lenders</h3>
+              <dl>
+                <div>
+                  <dt>Sent</dt>
+                  <dd>{thisDealSubs.length}</dd>
+                </div>
+                <div>
+                  <dt>Offers</dt>
+                  <dd>{offerSubs.length}</dd>
+                </div>
+                <div>
+                  <dt>Declined</dt>
+                  <dd>{declinedSubs.length}</dd>
+                </div>
+                <div>
+                  <dt>No reply</dt>
+                  <dd>{thisDealSubs.filter((s) => s.status === "SENT").length}</dd>
+                </div>
+              </dl>
+              <a className="small" href="#lenders">
+                Lender status
+              </a>
+            </section>
+          ) : null}
+          {activities.length ? (
+            <section>
+              <h3>Recent</h3>
+              <ul className="recent">
+                {activities.slice(0, 5).map((a) => (
+                  <li key={a.id}>
+                    <span className="small faint">
+                      {ago(a.occurredAt)} · {a.direction === "INBOUND" ? "in" : "out"}
+                    </span>
+                    <div className="small">
+                      {(a.aiSummary as unknown as FunderReply | null)?.summary ?? a.subject}
+                    </div>
+                  </li>
+                ))}
+              </ul>
+              <a className="small" href="#timeline">
+                Full timeline
+              </a>
+            </section>
+          ) : null}
+        </aside>
+      </div>
     </>
   );
 }
