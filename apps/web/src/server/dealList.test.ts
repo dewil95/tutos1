@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 import {
   columnOf,
+  dealStatus,
+  isTestName,
   filterDeals,
   lenderSummary,
   parseListQuery,
@@ -55,7 +57,8 @@ describe("deal list", () => {
       rep: null,
       q: "",
       quiet: false,
-      sort: "activity",
+      test: false,
+      sort: "attention",
       dir: "desc",
     });
     expect(parseListQuery({ stage: "offers", rep: "none", q: " surf ", quiet: "1" })).toMatchObject(
@@ -63,7 +66,7 @@ describe("deal list", () => {
     );
     expect(parseListQuery({ stage: "bogus", sort: "bogus", dir: "sideways" })).toMatchObject({
       stage: null,
-      sort: "activity",
+      sort: "attention",
       dir: "desc",
     });
     expect(parseListQuery({ sort: "name" }).dir).toBe("asc");
@@ -96,5 +99,67 @@ describe("deal list", () => {
     expect(ids(sortDeals(deals, "name", "asc"))).toEqual(["A", "B", "C"]);
     expect(ids(sortDeals(deals, "amount", "desc"))).toEqual(["C", "B", "A"]);
     expect(ids(sortDeals(deals, "days", "desc"))).toEqual(["B", "A", "C"]);
+  });
+
+  it("says one thing about a deal, the most urgent first", () => {
+    const offers = { sent: 5, replied: 3, offers: 1, declined: 2 };
+    // An offer nobody has acted on for three days comes before a quiet deal.
+    expect(
+      dealStatus(
+        deal({
+          id: "a",
+          stage: "OFFERS_RECEIVED",
+          lenders: offers,
+          stageChangedAt: ago(4),
+          quietDays: 9,
+        }),
+        now.getTime(),
+      ),
+    ).toMatchObject({ label: "Offer unanswered 4d", tone: "good", rank: 60 });
+    expect(
+      dealStatus(
+        deal({ id: "b", stage: "OFFERS_RECEIVED", lenders: offers, stageChangedAt: ago(1) }),
+        now.getTime(),
+      ),
+    ).toBeNull();
+    expect(dealStatus(deal({ id: "c", unread: true, quietDays: 20 }), now.getTime())?.label).toBe(
+      "Application not read · open to retry",
+    );
+    expect(dealStatus(deal({ id: "d", quietDays: 16 }), now.getTime())).toMatchObject({
+      rank: 40,
+      tone: "warn",
+    });
+    expect(dealStatus(deal({ id: "e", quietDays: 8 }), now.getTime())).toMatchObject({
+      rank: 30,
+      label: "Quiet 8d · follow up",
+    });
+    // Where a deal is waiting is information, not a call to act.
+    expect(
+      dealStatus(
+        deal({ id: "f", stage: "DOCS_RECEIVED", sent: false, signed: false, linkSent: true }),
+        now.getTime(),
+      ),
+    ).toEqual({ rank: 0, tone: "wait", label: "Waiting for the merchant to sign" });
+    expect(dealStatus(deal({ id: "g" }), now.getTime())).toBeNull();
+  });
+
+  it("sorts by what needs a person unless told otherwise, and keeps test deals off the list", () => {
+    expect(parseListQuery({}).sort).toBe("attention");
+    const deals = [
+      deal({ id: "moving", stageChangedAt: ago(1) }),
+      deal({ id: "quiet", quietDays: 9 }),
+      deal({ id: "very quiet", quietDays: 30 }),
+      deal({ id: "TEST one", legalName: "TEST one LLC", isTest: true, quietDays: 40 }),
+    ];
+    const base = parseListQuery({});
+    expect(sortDeals(filterDeals(deals, base), "attention", "desc").map((d) => d.id)).toEqual([
+      "very quiet",
+      "quiet",
+      "moving",
+    ]);
+    expect(filterDeals(deals, parseListQuery({ test: "1" }))).toHaveLength(4);
+    expect(
+      ["TEST Sample Grill LLC", "test co", "Testa Rossa Cafe", "Contest LLC"].map(isTestName),
+    ).toEqual([true, true, false, false]);
   });
 });

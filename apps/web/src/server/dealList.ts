@@ -54,6 +54,83 @@ export interface ListDeal {
   /** Days nothing has moved on a shopped deal; null when it is moving. */
   quietDays: number | null;
   lenders: LenderSummary;
+  /** The application could not be read: the deal still has no name. */
+  unread?: boolean;
+  /** A deal made to try the CRM out ("TEST …"): off the list unless asked for. */
+  isTest?: boolean;
+  /** The largest offer a lender has made, as read from its reply. */
+  bestOffer?: BestOffer | null;
+}
+
+export interface BestOffer {
+  amount: number;
+  factor: number | null;
+  /** "120d" or "26 pmts", when the lender stated it. */
+  term: string | null;
+  at: Date;
+}
+
+/** Deals made to try the CRM out are named "TEST …". */
+export const isTestName = (legalName: string) => /^test\b/i.test(legalName.trim());
+
+export type Tone = "good" | "warn" | "bad" | "wait";
+export interface DealStatus {
+  /** Higher needs a person sooner; 0 is information, not a call to act. */
+  rank: number;
+  tone: Tone;
+  label: string;
+  title?: string;
+}
+
+const WHATSAPP_LABEL: Record<string, string> = {
+  ACTIVE: "WhatsApp · in progress",
+  READING: "WhatsApp · reading",
+  SECURE_FORM: "WhatsApp · in progress",
+  REVIEW: "WhatsApp · reviewing",
+  SIGN_NAME: "WhatsApp · signing",
+  SIGN_CONFIRM: "WhatsApp · signing",
+  SIGNED: "WhatsApp · signed",
+  HANDOFF: "WhatsApp · needs a person",
+  ABANDONED: "WhatsApp · went quiet",
+};
+/** An offer nobody has acted on for this many days is the first thing to deal with. */
+const OFFER_WAITING_DAYS = 3;
+
+/**
+ * The one thing to say about a deal on its card and in the list's Attention column: what needs
+ * a person, most urgent first, or failing that where the deal is waiting. One per deal.
+ */
+export function dealStatus(d: ListDeal, now = Date.now()): DealStatus | null {
+  const days = (since: Date) => Math.floor((now - since.getTime()) / 86_400_000);
+  if (d.stage === "OFFERS_RECEIVED" && d.lenders.offers > 0) {
+    const waiting = days(lastTouch(d));
+    if (waiting >= OFFER_WAITING_DAYS)
+      return {
+        rank: 60,
+        tone: "good",
+        label: `Offer unanswered ${waiting}d`,
+        title: "A lender made an offer and nothing has happened since",
+      };
+  }
+  if (d.unread) return { rank: 50, tone: "bad", label: "Application not read · open to retry" };
+  if (d.whatsapp === "HANDOFF") return { rank: 45, tone: "warn", label: WHATSAPP_LABEL.HANDOFF! };
+  if (d.quietDays)
+    return {
+      rank: d.quietDays >= 15 ? 40 : 30,
+      tone: "warn",
+      label: `Quiet ${d.quietDays}d · follow up`,
+      title: "Nothing has moved on this deal",
+    };
+  if (d.stage === "RENEWAL_ELIGIBLE") return { rank: 20, tone: "good", label: "Renewal eligible" };
+  if (d.whatsapp === "ABANDONED")
+    return { rank: 10, tone: "warn", label: WHATSAPP_LABEL.ABANDONED! };
+  const column = columnOf(d);
+  if (column === "preparing" && !d.signed && d.linkSent)
+    return { rank: 0, tone: "wait", label: "Waiting for the merchant to sign" };
+  if (d.whatsapp) return { rank: 0, tone: "wait", label: WHATSAPP_LABEL[d.whatsapp] ?? "WhatsApp" };
+  if (column === "ready" && d.stage === "PRE_UNDERWRITING")
+    return { rank: 0, tone: "wait", label: "Scrubbed" };
+  return null;
 }
 
 export interface LenderSummary {
@@ -98,7 +175,16 @@ export function lastTouch(d: Pick<ListDeal, "stageChangedAt" | "lastActivityAt" 
   );
 }
 
-export const SORTS = ["activity", "name", "stage", "amount", "lenders", "days", "quiet"] as const;
+export const SORTS = [
+  "attention",
+  "activity",
+  "name",
+  "stage",
+  "amount",
+  "lenders",
+  "days",
+  "quiet",
+] as const;
 export type Sort = (typeof SORTS)[number];
 
 export interface ListQuery {
@@ -108,19 +194,23 @@ export interface ListQuery {
   rep: string | null;
   q: string;
   quiet: boolean;
+  /** Show the deals made to try the CRM out as well. */
+  test: boolean;
   sort: Sort;
   dir: "asc" | "desc";
 }
 
 /** The list's filters and order from the URL; anything odd falls back to the default. */
 export function parseListQuery(p: Record<string, string | undefined>): ListQuery {
-  const sort = SORTS.includes(p.sort as Sort) ? (p.sort as Sort) : "activity";
+  // What needs a person comes first unless the rep asks for another order.
+  const sort = SORTS.includes(p.sort as Sort) ? (p.sort as Sort) : "attention";
   const defaultDir: ListQuery["dir"] = sort === "name" || sort === "stage" ? "asc" : "desc";
   return {
     stage: COLUMNS.some((c) => c.key === p.stage) ? p.stage! : null,
     rep: p.rep ? p.rep : null,
     q: (p.q ?? "").trim(),
     quiet: p.quiet === "1",
+    test: p.test === "1",
     sort,
     dir: p.dir === "asc" || p.dir === "desc" ? p.dir : defaultDir,
   };
@@ -129,6 +219,7 @@ export function parseListQuery(p: Record<string, string | undefined>): ListQuery
 export function filterDeals<T extends ListDeal>(deals: T[], q: ListQuery): T[] {
   const needle = q.q.toLowerCase();
   return deals.filter((d) => {
+    if (d.isTest && !q.test) return false;
     if (q.stage && columnOf(d) !== q.stage) return false;
     if (q.rep === "none" && d.ownerId) return false;
     if (q.rep && q.rep !== "none" && d.ownerId !== q.rep) return false;
@@ -160,6 +251,8 @@ export function sortDeals<T extends ListDeal>(deals: T[], sort: Sort, dir: "asc"
         return -d.stageChangedAt.getTime(); // more days in stage = larger
       case "quiet":
         return d.quietDays ?? -1;
+      case "attention":
+        return dealStatus(d)?.rank ?? 0;
       case "activity":
       default:
         return lastTouch(d).getTime();

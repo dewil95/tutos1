@@ -1,6 +1,36 @@
 /* Layout: fixed left sidebar + one content column of stacked panels; deal pages add a sticky
-   section bar. Numbers, emails and money use the mono face with tabular figures. */
+   section bar. Dark only: elevation is surface tone and a 1px line, never a shadow. Sizes are
+   12 / 13 / 14 / 16 / 20 / 24. Money, counts and dates use the UI face with tabular figures;
+   the mono face is for email addresses and code. Teal is for the one primary action and focus. */
 :root {
+  --bg: #0b0f0e;
+  --surface: #121816;
+  --surface-2: #161d1b;
+  --ink: #e6ecea;
+  --muted: #9aa8a4;
+  --faint: #7d8c87;
+  --line: #1f2a27;
+  --line-strong: #2b3835;
+  --accent: #3fb3a6;
+  --accent-ink: #04211d;
+  --accent-soft: #12302c;
+  --good: #4fc98a;
+  --good-soft: #12301f;
+  --warn: #e3a84a;
+  --warn-soft: #30250f;
+  --bad: #ee7d78;
+  --bad-soft: #381917;
+  --wait: #8696a8;
+  --sidebar: #0b0f0e;
+  --sidebar-ink: #d6e3df;
+  --sidebar-muted: #7d8c87;
+  --radius: 8px;
+  --font-ui: "Inter", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  color-scheme: dark;
+}
+/* The application a merchant fills in is theirs to read: light, or dark if their device is. */
+body:has(.apply-page) {
   --bg: #f3f5f4;
   --surface: #ffffff;
   --surface-2: #f7f9f8;
@@ -21,13 +51,11 @@
   --sidebar: #10211e;
   --sidebar-ink: #d6e3df;
   --sidebar-muted: #8aa29b;
-  --shadow: 0 1px 2px rgba(16, 33, 30, 0.06), 0 1px 1px rgba(16, 33, 30, 0.04);
-  --radius: 10px;
-  --font-ui: "Instrument Sans", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
-  --font-mono: "JetBrains Mono", ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  --wait: #5d6b67;
+  color-scheme: light;
 }
 @media (prefers-color-scheme: dark) {
-  :root {
+  body:has(.apply-page) {
     --bg: #0d1513;
     --surface: #141e1c;
     --surface-2: #18231f;
@@ -48,8 +76,8 @@
     --sidebar: #0a1210;
     --sidebar-ink: #d6e3df;
     --sidebar-muted: #7d958e;
-    --shadow: none;
     color-scheme: dark;
+    --wait: #8696a8;
   }
 }
 
@@ -66,28 +94,33 @@ body {
   color: var(--ink);
   -webkit-font-smoothing: antialiased;
 }
+/* Links are ink with a quiet underline: teal is kept for the one primary action. */
 a {
-  color: var(--accent);
-  text-underline-offset: 2px;
+  color: var(--ink);
+  text-decoration-color: var(--line-strong);
+  text-underline-offset: 3px;
+}
+a:hover {
+  text-decoration-color: currentColor;
 }
 h1 {
   font-size: 24px;
   line-height: 1.2;
-  font-weight: 650;
+  font-weight: 600;
   letter-spacing: -0.015em;
   margin: 0;
   text-wrap: balance;
 }
 h2 {
-  font-size: 15px;
-  font-weight: 650;
+  font-size: 16px;
+  font-weight: 600;
   margin: 0 0 12px;
   display: flex;
   align-items: center;
   gap: 8px;
 }
 h3 {
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 600;
   text-transform: uppercase;
   letter-spacing: 0.06em;
@@ -121,6 +154,7 @@ textarea.mono {
 .sidebar {
   background: var(--sidebar);
   color: var(--sidebar-ink);
+  border-right: 1px solid var(--line);
   padding: 20px 14px;
   display: flex;
   flex-direction: column;
@@ -140,23 +174,23 @@ textarea.mono {
 .brand-mark {
   width: 28px;
   height: 28px;
-  border-radius: 7px;
+  border-radius: 6px;
   background: var(--accent);
   color: var(--accent-ink);
   display: grid;
   place-items: center;
-  font-weight: 700;
-  font-size: 15px;
+  font-weight: 600;
+  font-size: 16px;
 }
 .brand-name {
-  font-weight: 650;
+  font-weight: 600;
   letter-spacing: -0.01em;
   line-height: 1.1;
 }
 .brand-name small {
   display: block;
   font-weight: 400;
-  font-size: 11px;
+  font-size: 12px;
   color: var(--sidebar-muted);
 }
 .nav {
@@ -168,7 +202,7 @@ textarea.mono {
   align-items: center;
   gap: 10px;
   padding: 8px 10px;
-  border-radius: 7px;
+  border-radius: 6px;
   color: var(--sidebar-ink);
   text-decoration: none;
   font-weight: 500;
@@ -183,8 +217,8 @@ textarea.mono {
   background: rgba(255, 255, 255, 0.06);
 }
 .nav a[aria-current="page"] {
-  background: rgba(63, 179, 166, 0.16);
-  color: #ffffff;
+  background: var(--surface-2);
+  color: var(--ink);
 }
 .nav a[aria-current="page"] svg {
   opacity: 1;
@@ -366,7 +400,6 @@ textarea.mono {
   background: var(--surface);
   border: 1px solid var(--line);
   border-radius: var(--radius);
-  box-shadow: var(--shadow);
   padding: 18px 20px;
   margin: 14px 0;
   scroll-margin-top: 64px;
@@ -405,7 +438,6 @@ textarea.mono {
   background: var(--surface);
   border: 1px solid var(--line);
   border-radius: var(--radius);
-  box-shadow: var(--shadow);
   padding: 20px 22px 18px;
   display: grid;
   gap: 16px;
@@ -434,8 +466,8 @@ textarea.mono {
   font-variant-numeric: tabular-nums;
 }
 .facts .num {
-  font-family: var(--font-mono);
-  font-size: 12.5px;
+  font-variant-numeric: tabular-nums;
+  font-size: 13px;
   font-weight: 500;
 }
 .stepper {
@@ -447,7 +479,7 @@ textarea.mono {
   gap: 4px;
 }
 .stepper li {
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 600;
   letter-spacing: 0.06em;
   text-transform: uppercase;
@@ -460,12 +492,12 @@ textarea.mono {
   white-space: nowrap;
 }
 .stepper li.done {
-  border-color: var(--accent);
+  border-color: var(--faint);
   color: var(--muted);
 }
 .stepper li.current {
-  border-color: var(--accent);
-  color: var(--accent);
+  border-color: var(--ink);
+  color: var(--ink);
 }
 .stepper.closed li.current {
   border-color: var(--bad);
@@ -534,13 +566,10 @@ textarea.mono {
   align-items: center;
 }
 .count {
-  font-family: var(--font-mono);
-  font-size: 11px;
-  color: var(--muted);
-  background: var(--surface);
-  border: 1px solid var(--line);
-  border-radius: 999px;
-  padding: 0 7px;
+  font-size: 12px;
+  font-weight: 400;
+  color: var(--faint);
+  font-variant-numeric: tabular-nums;
   letter-spacing: 0;
 }
 .card {
@@ -552,7 +581,6 @@ textarea.mono {
   padding: 10px 12px;
   color: inherit;
   text-decoration: none;
-  box-shadow: var(--shadow);
   transition:
     border-color 0.12s,
     transform 0.12s;
@@ -561,12 +589,17 @@ a.card:hover {
   border-color: var(--accent);
 }
 .card .name {
-  font-weight: 600;
-  line-height: 1.3;
+  font-weight: 500;
+  line-height: 1.35;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  overflow-wrap: anywhere;
 }
 .card .amount {
-  font-family: var(--font-mono);
-  font-size: 13px;
+  font-size: 14px;
+  font-weight: 600;
   font-variant-numeric: tabular-nums;
 }
 .card .meta {
@@ -587,7 +620,7 @@ button,
   color: var(--ink);
   background: var(--surface);
   border: 1px solid var(--line-strong);
-  border-radius: 7px;
+  border-radius: 6px;
   padding: 7px 11px;
 }
 input,
@@ -785,28 +818,21 @@ ul.lenders li.outside strong {
   border-top: 1px solid var(--line);
 }
 .score {
-  font-family: var(--font-mono);
-  font-size: 11px;
-  line-height: 18px;
-  padding: 0 7px;
-  border-radius: 999px;
-  border: 1px solid transparent;
+  font-size: 12px;
+  font-weight: 500;
   color: var(--muted);
-  background: var(--surface-2);
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
 .score.fit {
-  color: var(--good);
-  background: var(--good-soft);
+  color: var(--ink);
 }
 .score.nofit {
   color: var(--warn);
-  background: var(--warn-soft);
 }
 .addr {
   font-family: var(--font-mono);
-  font-size: 11.5px;
+  font-size: 12px;
   color: var(--muted);
   overflow-wrap: anywhere;
 }
@@ -838,7 +864,7 @@ ul.conflicts {
 ul.conflicts li {
   padding: 8px 10px;
   background: var(--warn-soft);
-  border-radius: 7px;
+  border-radius: 6px;
 }
 
 /* ---------- Tables ---------- */
@@ -849,7 +875,7 @@ table.grid {
 }
 table.grid th {
   text-align: left;
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 600;
   letter-spacing: 0.06em;
   text-transform: uppercase;
@@ -873,11 +899,10 @@ table.num th {
   white-space: nowrap;
 }
 table.num td {
-  font-family: var(--font-mono);
-  font-size: 12.5px;
+  font-variant-numeric: tabular-nums;
+  font-size: 13px;
 }
 table.grid td.when {
-  font-family: var(--font-mono);
   font-size: 12px;
   white-space: nowrap;
   font-variant-numeric: tabular-nums;
@@ -897,8 +922,7 @@ table.grid td.when {
 }
 table.offers {
   margin: 6px 0 2px;
-  font-family: var(--font-mono);
-  font-size: 11.5px;
+  font-size: 12px;
   font-variant-numeric: tabular-nums;
 }
 table.offers td {
@@ -907,73 +931,49 @@ table.offers td {
 
 /* ---------- Status ---------- */
 .pill {
-  display: inline-block;
-  padding: 2px 9px;
-  border-radius: 999px;
-  font-size: 11.5px;
-  font-weight: 600;
-  background: var(--surface-2);
-  border: 1px solid var(--line);
-  color: var(--muted);
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--ink);
   white-space: nowrap;
 }
 .pill.sent,
 .pill.acknowledged,
 .pill.in_review {
-  background: var(--accent-soft);
-  border-color: transparent;
-  color: var(--accent);
+  --dot: var(--wait);
 }
 .pill.approved {
-  background: var(--good-soft);
-  border-color: transparent;
-  color: var(--good);
+  --dot: var(--good);
 }
 .pill.declined {
-  background: var(--bad-soft);
-  border-color: transparent;
-  color: var(--bad);
+  --dot: var(--bad);
+  color: var(--muted);
 }
 .pill.stips_requested {
-  background: var(--warn-soft);
-  border-color: transparent;
-  color: var(--warn);
+  --dot: var(--warn);
 }
 .tag {
-  font-size: 11px;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
   font-weight: 500;
-  padding: 1px 8px;
-  border-radius: 999px;
-  border: 1px solid var(--line-strong);
   color: var(--muted);
   letter-spacing: 0;
   text-transform: none;
 }
-.tag.on {
-  color: var(--good);
-  background: var(--good-soft);
-  border-color: transparent;
-}
 .grade {
   display: inline-grid;
   place-items: center;
-  width: 22px;
-  height: 22px;
-  border-radius: 6px;
-  font-weight: 700;
+  width: 20px;
+  height: 20px;
+  border-radius: 4px;
+  font-weight: 600;
   font-size: 12px;
-  background: var(--surface-2);
+  color: var(--muted);
   border: 1px solid var(--line-strong);
-}
-.grade.A,
-.grade.B {
-  color: var(--good);
-}
-.grade.C {
-  color: var(--warn);
-}
-.grade.D {
-  color: var(--bad);
 }
 /* The one line at the top of a deal: what is going on, and the single thing to do about it. */
 .next-step {
@@ -1063,15 +1063,14 @@ table.offers td {
   gap: 2px;
 }
 .stats .k {
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 600;
   letter-spacing: 0.05em;
   text-transform: uppercase;
   color: var(--muted);
 }
 .stats strong {
-  font-family: var(--font-mono);
-  font-size: 17px;
+  font-size: 16px;
   font-weight: 600;
   font-variant-numeric: tabular-nums;
 }
@@ -1084,7 +1083,7 @@ ul.flags {
   display: block;
   padding: 7px 10px 7px 92px;
   text-indent: -80px;
-  border-radius: 7px;
+  border-radius: 6px;
   background: var(--surface-2);
   border-left: 3px solid var(--line-strong);
 }
@@ -1092,8 +1091,8 @@ ul.flags {
   display: inline-block;
   width: 80px;
   text-indent: 0;
-  font-size: 10.5px;
-  font-weight: 700;
+  font-size: 12px;
+  font-weight: 600;
   text-transform: uppercase;
   letter-spacing: 0.06em;
 }
@@ -1158,11 +1157,11 @@ dl.kvs.owner {
   line-height: 1;
 }
 .risk-score strong {
-  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
   font-size: 24px;
 }
 .risk-score span {
-  font-size: 10px;
+  font-size: 12px;
   color: var(--muted);
   margin-top: 2px;
 }
@@ -1225,8 +1224,7 @@ code.secret {
 .login {
   background: var(--surface);
   border: 1px solid var(--line);
-  border-radius: 14px;
-  box-shadow: var(--shadow);
+  border-radius: 8px;
   padding: 32px;
   width: 100%;
   max-width: 400px;
@@ -1255,22 +1253,12 @@ code.secret {
     font-size: 0;
   }
   .stepper li.current {
-    font-size: 11px;
+    font-size: 12px;
     overflow: visible;
   }
 }
 
 /* ---------- WhatsApp ---------- */
-.tag.wa {
-  justify-self: start;
-  border-color: transparent;
-  background: var(--good-soft);
-  color: var(--good);
-}
-.tag.wa.attention {
-  background: var(--warn-soft);
-  color: var(--warn);
-}
 /* Newest at the bottom and in view: the list is rendered newest-first in a reversed column. */
 .chat {
   display: flex;
@@ -1287,7 +1275,7 @@ code.secret {
   align-self: flex-start;
   max-width: 78%;
   padding: 7px 10px;
-  border-radius: 10px;
+  border-radius: 6px;
   background: var(--surface);
   border: 1px solid var(--line);
   white-space: pre-wrap;
@@ -1302,12 +1290,12 @@ code.secret {
 .chat .msg .when {
   display: block;
   margin-top: 3px;
-  font-size: 11px;
+  font-size: 12px;
   color: var(--faint);
 }
 .chat .event {
   align-self: center;
-  font-size: 11.5px;
+  font-size: 12px;
   color: var(--faint);
 }
 .chat .msg.failed {
@@ -1358,8 +1346,7 @@ ul.habits {
 .apply-card {
   background: var(--surface);
   border: 1px solid var(--line);
-  border-radius: 14px;
-  box-shadow: var(--shadow);
+  border-radius: 8px;
   padding: 28px;
   max-width: 620px;
   margin: 0 auto;
@@ -1570,10 +1557,6 @@ ul.unmatched form {
   display: inline;
   margin-left: auto;
 }
-.tag.attention {
-  color: var(--warn, #b45309);
-  border-color: currentColor;
-}
 
 /* Rep picker in the deal header: looks like the other facts until you click it. */
 .facts .rep-select {
@@ -1601,7 +1584,7 @@ ul.unmatched form {
 .view-toggle {
   display: inline-flex;
   border: 1px solid var(--line-strong);
-  border-radius: 7px;
+  border-radius: 6px;
   overflow: hidden;
   background: var(--surface);
 }
@@ -1619,8 +1602,8 @@ ul.unmatched form {
   color: var(--ink);
 }
 .view-toggle a[aria-current="page"] {
-  background: var(--accent-soft);
-  color: var(--accent);
+  background: var(--surface-2);
+  color: var(--ink);
 }
 /* Stage tabs: the six columns as a row, each with its count; the current one is underlined. */
 .stage-tabs {
@@ -1647,12 +1630,10 @@ ul.unmatched form {
 }
 .stage-tabs a[aria-current="page"] {
   color: var(--ink);
-  border-bottom-color: var(--accent);
+  border-bottom-color: var(--ink);
 }
 .stage-tabs a[aria-current="page"] .count {
-  color: var(--accent);
-  border-color: var(--accent-soft);
-  background: var(--accent-soft);
+  color: var(--muted);
 }
 .filters {
   display: flex;
@@ -1672,17 +1653,10 @@ ul.unmatched form {
   font-size: 13px;
   color: var(--muted);
 }
-.filters button.link {
-  border: 0;
-  background: transparent;
-  color: var(--muted);
-  padding: 7px 4px;
-}
 table.deals {
   background: var(--surface);
   border: 1px solid var(--line);
   border-radius: var(--radius);
-  box-shadow: var(--shadow);
 }
 table.deals th,
 table.deals td {
@@ -1712,8 +1686,7 @@ table.deals td.name .small {
 }
 table.deals td.num,
 table.deals th.num {
-  font-family: var(--font-mono);
-  font-size: 12.5px;
+  font-size: 13px;
   font-variant-numeric: tabular-nums;
   text-align: right;
   white-space: nowrap;
@@ -1725,17 +1698,10 @@ table.deals td.lenders {
   white-space: nowrap;
 }
 table.deals td.lenders .num {
-  font-family: var(--font-mono);
   font-variant-numeric: tabular-nums;
 }
 table.deals td.lenders .good {
   color: var(--good);
-}
-table.deals .flags {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 4px;
-  max-width: 260px;
 }
 table.deals th a.sort {
   display: inline-flex;
@@ -1764,23 +1730,6 @@ table.deals th a.sort.on svg {
 }
 table.deals th a.sort svg.up {
   transform: rotate(180deg);
-}
-.pill.stage {
-  background: var(--surface-2);
-  border-color: transparent;
-  color: var(--muted);
-  white-space: nowrap;
-}
-.pill.stage.ready,
-.pill.stage.submitted,
-.pill.stage.contract {
-  background: var(--accent-soft);
-  color: var(--accent);
-}
-.pill.stage.offers,
-.pill.stage.funded {
-  background: var(--good-soft);
-  color: var(--good);
 }
 .list-foot {
   margin: 10px 2px;
@@ -1837,15 +1786,15 @@ table.deals th a.sort svg.up {
 }
 .deal-tabs button[aria-selected="true"] {
   color: var(--ink);
-  border-bottom-color: var(--accent);
+  border-bottom-color: var(--ink);
 }
 .deal-tabs button:focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: -2px;
 }
 .deal-tabs .count {
-  font-family: var(--font-mono);
-  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  font-size: 12px;
   color: var(--faint);
 }
 .deal-tabs .dot {
@@ -1872,7 +1821,7 @@ table.files-table td.file-name {
 }
 table.files-table .type-select select {
   padding: 3px 6px;
-  font-size: 12.5px;
+  font-size: 13px;
   text-transform: capitalize;
 }
 table.files-table .flags {
@@ -1884,7 +1833,6 @@ table.files-table th.num,
 table.files-table td.num {
   text-align: right;
   white-space: nowrap;
-  font-family: var(--font-mono);
   font-variant-numeric: tabular-nums;
 }
 
@@ -1902,4 +1850,132 @@ table.files-table td.num {
 }
 .lender-meta.insight {
   color: var(--faint);
+}
+
+/* ---------- Status: a dot in the colour of what it means, then the words ---------- */
+/* Emerald: an offer, approved, funded. Amber: quiet, needs a follow-up. Rose: declined or
+   blocked. Slate: waiting on the merchant or a lender. Never a filled pill. */
+.st,
+.pill,
+.tag {
+  --dot: var(--line-strong);
+}
+.st {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--ink);
+  white-space: nowrap;
+}
+.st::before,
+.pill::before,
+.tag::before {
+  content: "";
+  flex: none;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--dot);
+}
+.st.good,
+.st.stage-offers,
+.st.stage-funded,
+.tag.on,
+.tag.wa {
+  --dot: var(--good);
+}
+.st.warn,
+.tag.attention {
+  --dot: var(--warn);
+  color: var(--ink);
+}
+.st.bad {
+  --dot: var(--bad);
+}
+.st.wait,
+.st.stage-submitted,
+.st.stage-contract,
+.st.stage-ready {
+  --dot: var(--wait);
+}
+.st.wait,
+.st[class*="stage-"] {
+  color: var(--muted);
+}
+.card .st {
+  white-space: normal;
+  align-items: baseline;
+  line-height: 1.35;
+}
+.card .st::before {
+  transform: translateY(-1px);
+}
+.card .amount.offer {
+  display: grid;
+  color: var(--good);
+}
+.card .amount .terms {
+  font-size: 12px;
+  font-weight: 400;
+  color: var(--muted);
+}
+
+/* ---------- Lender scoreboard ---------- */
+/* The open list and the folded declines are two tables: fixed columns keep them in line. */
+table.lender-board {
+  table-layout: fixed;
+}
+table.lender-board th:nth-child(1),
+table.lender-board td:nth-child(1) {
+  width: 22%;
+}
+table.lender-board th:nth-child(2),
+table.lender-board td:nth-child(2) {
+  width: 17%;
+}
+table.lender-board th:nth-child(4),
+table.lender-board td:nth-child(4) {
+  width: 88px;
+}
+table.lender-board td.reply {
+  overflow-wrap: anywhere;
+}
+table.lender-board td:first-child {
+  font-weight: 500;
+}
+details.sent-to {
+  margin-top: 4px;
+}
+details.sent-to summary,
+details.declined-group > summary {
+  cursor: pointer;
+}
+details.declined-group {
+  margin-top: 12px;
+  border-top: 1px solid var(--line);
+  padding-top: 12px;
+}
+details.declined-group > summary {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 12px;
+  list-style: none;
+}
+details.declined-group > summary::-webkit-details-marker {
+  display: none;
+}
+details.declined-group > summary::after {
+  content: "Show";
+  margin-left: auto;
+  font-size: 12px;
+  color: var(--faint);
+}
+details.declined-group[open] > summary::after {
+  content: "Hide";
+}
+details.declined-group[open] > summary {
+  margin-bottom: 8px;
 }
