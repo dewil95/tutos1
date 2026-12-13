@@ -167,6 +167,30 @@ describe("deal list", () => {
     ).toEqual([true, true, false, false]);
   });
 
+  it("puts the deal that has waited longest first among equally urgent ones", () => {
+    const offers = { sent: 3, replied: 2, offers: 1, declined: 1 };
+    const waiting = (id: string, days: number) =>
+      deal({
+        id,
+        stage: "OFFERS_RECEIVED",
+        lenders: offers,
+        stageChangedAt: new Date(Date.now() - days * 86_400_000),
+        lastActivityAt: null,
+        lastSentAt: null,
+      });
+    const deals = [waiting("4 days", 4), waiting("38 days", 38), waiting("12 days", 12)];
+    expect(sortDeals(deals, "attention", "desc").map((d) => d.id)).toEqual([
+      "38 days",
+      "12 days",
+      "4 days",
+    ]);
+    expect(sortDeals(deals, "attention", "asc").map((d) => d.id)).toEqual([
+      "4 days",
+      "12 days",
+      "38 days",
+    ]);
+  });
+
   it("filters by grade, requested amount, offers and what needs a person", () => {
     const deals = [
       deal({ id: "small A", paperGrade: "A", requestedAmount: 10_000 }),

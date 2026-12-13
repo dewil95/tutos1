@@ -415,7 +415,24 @@ describe("next step on the deal page", () => {
         ...base,
         submissions: [sub("Mazal Funders", "APPROVED", { offer: { amount: 15000, factor: 1.45 } })],
       }),
-    ).toMatchObject({ tone: "ok", title: "Offer from Mazal Funders.", detail: /\$15,000 at 1.45/ });
+    ).toMatchObject({
+      tone: "ok",
+      title: "Offer from Mazal Funders.",
+      detail: /^\$15,000 at 1.45/,
+    });
+    // Two lenders: the line quotes the larger offer, whichever came first.
+    const two = nextStep({
+      ...base,
+      submissions: [
+        sub("MS Equities", "APPROVED", { offer: { amount: 3000, factor: null } }),
+        sub("Spier Capital", "APPROVED", { offer: { amount: 25000, factor: 1.4 } }),
+        sub("Zlur", "APPROVED"),
+      ],
+    });
+    expect(two?.title).toBe("Offers from MS Equities, Spier Capital and 1 more.");
+    expect(two?.detail).toBe(
+      "Largest: $25,000 at 1.4 from Spier Capital. Request contracts when the merchant accepts.",
+    );
     expect(
       nextStep({
         ...base,

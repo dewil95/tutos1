@@ -130,13 +130,17 @@ function baseStep(d: NextStepInput): NextStep | null {
 
   const approved = d.submissions.filter((s) => s.status === "APPROVED");
   if (approved.length && !d.contractsRequested) {
-    const best = approved.find((s) => s.offer?.amount) ?? approved[0]!;
+    // Several lenders, several amounts: the line quotes the largest and says whose it is.
+    const best = approved.reduce((a, b) =>
+      (b.offer?.amount ?? 0) > (a.offer?.amount ?? 0) ? b : a,
+    );
     const offer = best.offer;
+    const several = approved.length > 1;
     return {
       tone: "ok",
-      title: `Offer from ${names(approved.map((s) => s.funder))}.`,
+      title: `Offer${several ? "s" : ""} from ${names(approved.map((s) => s.funder))}.`,
       detail: offer?.amount
-        ? `${n(offer.amount)}${offer.factor ? ` at ${offer.factor}` : ""}. Request contracts when the merchant accepts.`
+        ? `${several ? "Largest: " : ""}${n(offer.amount)}${offer.factor ? ` at ${offer.factor}` : ""}${several ? ` from ${best.funder}` : ""}. Request contracts when the merchant accepts.`
         : "Open the reply for the terms; request contracts when the merchant accepts.",
       action: to("Request contracts", "#lenders"),
     };
