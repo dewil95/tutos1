@@ -1,3 +1,4 @@
+import { Fragment } from "react";
 import { getPrisma, type DealStage } from "@mca/db";
 import { quietDays } from "@/server/quiet";
 import { requireUser } from "@/server/auth";
@@ -22,7 +23,10 @@ import {
   type Sort,
 } from "@/server/dealList";
 import { latestOffer, loggedActivityIds } from "@/server/replies";
+import { BULK_CLOSE_REASONS, median } from "@/server/bulk";
+import { bulkDeals } from "./actions";
 import { DealFilters } from "./DealFilters";
+import { DealListKeys, type DealPeek } from "./DealListKeys";
 
 export const dynamic = "force-dynamic";
 
@@ -166,7 +170,8 @@ function Status({ d }: { d: ListDeal }) {
 
 export default async function DealsPage({ searchParams }: { searchParams: Promise<Params> }) {
   const user = await requireUser();
-  const params = await searchParams;
+  const params = { ...(await searchParams) };
+  if (params.rep === "me") params.rep = user.id;
   if (params.show === "closed") return <ClosedDeals tenantId={user.tenantId} />;
   const view = params.view === "board" ? "board" : "list";
   const { deals: all, error } = await loadDeals(user.tenantId, OPEN_STAGES);
@@ -213,7 +218,7 @@ export default async function DealsPage({ searchParams }: { searchParams: Promis
       ) : null}
       <Kpis stats={stats} params={params} />
       {view === "board" ? (
-        <Board deals={deals} />
+        <Board deals={deals} params={params} userId={user.id} />
       ) : (
         <List deals={deals} params={params} tenantId={user.tenantId} userId={user.id} />
       )}
@@ -229,6 +234,39 @@ export default async function DealsPage({ searchParams }: { searchParams: Promis
         </p>
       ) : null}
     </>
+  );
+}
+
+const NO_FILTERS = { q: null, rep: null, quiet: null, offer: null, grade: null, amount: null };
+
+/** All deals, the signed-in rep's own, and the ones that need a person: on the list and the board. */
+function SavedViews({ params, userId }: { params: Params; userId: string }) {
+  const query = parseListQuery(params);
+  const views = [
+    {
+      label: "All deals",
+      href: href(params, { ...NO_FILTERS, attention: null }),
+      on: !query.attention && query.rep !== userId,
+    },
+    {
+      label: "My deals",
+      href: href(params, { ...NO_FILTERS, attention: null, rep: userId }),
+      on: !query.attention && query.rep === userId,
+    },
+    {
+      label: "Needs follow-up",
+      href: href(params, { ...NO_FILTERS, attention: "1" }),
+      on: query.attention,
+    },
+  ];
+  return (
+    <span className="view-toggle" role="group" aria-label="Saved views">
+      {views.map((v) => (
+        <a key={v.label} href={v.href} aria-current={v.on ? "page" : undefined}>
+          {v.label}
+        </a>
+      ))}
+    </span>
   );
 }
 
@@ -356,24 +394,34 @@ async function List({
   for (const d of deals) counts[columnOf(d)]!++;
   const keep: Record<string, string> = {};
   for (const k of ["stage", "sort", "dir", "test"]) if (params[k]) keep[k] = params[k]!;
-  const noFilters = { q: null, rep: null, quiet: null, offer: null, grade: null, amount: null };
-  const views: { label: string; href: string; on: boolean }[] = [
-    {
-      label: "All deals",
-      href: href(params, { ...noFilters, attention: null }),
-      on: !query.attention && query.rep !== userId,
-    },
-    {
-      label: "My deals",
-      href: href(params, { ...noFilters, attention: null, rep: userId }),
-      on: !query.attention && query.rep === userId,
-    },
-    {
-      label: "Needs follow-up",
-      href: href(params, { ...noFilters, attention: "1" }),
-      on: query.attention,
-    },
-  ];
+  const peeks: DealPeek[] = shown.map((d) => {
+    const s = dealStatus(d);
+    const l = d.lenders;
+    return {
+      id: d.id,
+      name: d.merchantName,
+      legalName: d.legalName !== d.merchantName ? d.legalName : null,
+      stage: COLUMNS.find((c) => c.key === columnOf(d))!.label,
+      requested: d.requestedAmount ? money(d.requestedAmount) : "tbd",
+      grade: d.paperGrade,
+      rep: d.ownerName,
+      status: s ? { label: s.label, tone: s.tone } : null,
+      offer: d.bestOffer
+        ? [money(d.bestOffer.amount), d.bestOffer.factor, d.bestOffer.term]
+            .filter(Boolean)
+            .join(" · ")
+        : null,
+      lenders: {
+        sent: l.sent,
+        offers: l.offers,
+        review: Math.max(0, l.replied - l.offers - l.declined),
+        declined: l.declined,
+        silent: Math.max(0, l.sent - l.replied),
+      },
+      lastActivity: daysIn(lastTouch(d)),
+      inStage: daysIn(d.stageChangedAt),
+    };
+  });
 
   const Th = ({ sort, children, num }: { sort: Sort; children: string; num?: boolean }) => {
     const on = query.sort === sort;
@@ -415,13 +463,7 @@ async function List({
         ))}
       </nav>
       <div className="filter-row">
-        <span className="view-toggle" role="group" aria-label="Saved views">
-          {views.map((v) => (
-            <a key={v.label} href={v.href} aria-current={v.on ? "page" : undefined}>
-              {v.label}
-            </a>
-          ))}
-        </span>
+        <SavedViews params={params} userId={userId} />
         <DealFilters
           values={{
             q: query.q,
@@ -435,81 +477,132 @@ async function List({
           reps={reps}
           amounts={Object.entries(AMOUNT_BANDS).map(([key, b]) => ({ key, label: b.label }))}
           keep={keep}
-          clearHref={href(params, noFilters)}
+          clearHref={href(params, NO_FILTERS)}
         />
       </div>
       {shown.length === 0 ? (
         <p className="empty">No deals match.</p>
       ) : (
-        <div className="tablewrap">
-          <table className="grid deals">
-            <thead>
-              <tr>
-                <Th sort="name">Business</Th>
-                <Th sort="stage">Stage</Th>
-                <Th sort="amount" num>
-                  Requested
-                </Th>
-                <th>Grade</th>
-                <th>Rep</th>
-                <Th sort="lenders">Lenders</Th>
-                <Th sort="activity">Last activity</Th>
-                <Th sort="days">In stage</Th>
-                <Th sort="attention">Attention</Th>
-              </tr>
-            </thead>
-            <tbody>
-              {shown.map((d) => {
-                const column = columnOf(d);
-                const col = COLUMNS.find((c) => c.key === column)!;
-                return (
-                  <tr key={d.id}>
-                    <td className="name">
-                      <a href={`/deals/${d.id}`}>{d.merchantName}</a>
-                      {d.legalName !== d.merchantName ? (
-                        <span className="small faint">{d.legalName}</span>
-                      ) : null}
-                    </td>
-                    <td>
-                      <span className={`st stage-${column}`}>{col.label}</span>
-                    </td>
-                    <td className="num">
-                      {d.requestedAmount ? (
-                        money(d.requestedAmount)
-                      ) : (
-                        <span className="faint">tbd</span>
-                      )}
-                    </td>
-                    <td>
-                      {d.paperGrade ? (
-                        <span className="grade">{d.paperGrade}</span>
-                      ) : (
-                        <span className="faint">—</span>
-                      )}
-                    </td>
-                    <td className="small">
-                      {d.ownerName ?? <span className="faint">unassigned</span>}
-                    </td>
-                    <td className="small lenders">
-                      {d.lenders.sent === 0 ? (
-                        <span className="faint">not sent</span>
-                      ) : (
-                        <LenderBar l={d.lenders} />
-                      )}
-                    </td>
-                    <td className="small when">{daysIn(lastTouch(d))}</td>
-                    <td className="small when">{daysIn(d.stageChangedAt)}</td>
-                    <td>
-                      <Status d={d} />
-                    </td>
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
-        </div>
+        <form action={bulkDeals} className="bulk">
+          <input type="hidden" name="back" value={href(params, {})} />
+          <div className="tablewrap">
+            <table className="grid deals">
+              <thead>
+                <tr>
+                  <th className="tick">
+                    <input type="checkbox" className="all" aria-label="Select every deal shown" />
+                  </th>
+                  <Th sort="name">Business</Th>
+                  <Th sort="stage">Stage</Th>
+                  <Th sort="amount" num>
+                    Requested
+                  </Th>
+                  <th>Grade</th>
+                  <th>Rep</th>
+                  <Th sort="lenders">Lenders</Th>
+                  <Th sort="activity">Last activity</Th>
+                  <Th sort="days">In stage</Th>
+                  <Th sort="attention">Attention</Th>
+                </tr>
+              </thead>
+              <tbody>
+                {shown.map((d) => {
+                  const column = columnOf(d);
+                  const col = COLUMNS.find((c) => c.key === column)!;
+                  return (
+                    <tr key={d.id} data-id={d.id}>
+                      <td className="tick">
+                        <input
+                          type="checkbox"
+                          name="id"
+                          value={d.id}
+                          aria-label={`Select ${d.merchantName}`}
+                        />
+                      </td>
+                      <td className="name">
+                        <a href={`/deals/${d.id}`}>{d.merchantName}</a>
+                        {d.legalName !== d.merchantName ? (
+                          <span className="small faint">{d.legalName}</span>
+                        ) : null}
+                      </td>
+                      <td>
+                        <span className={`st stage-${column}`}>{col.label}</span>
+                      </td>
+                      <td className="num">
+                        {d.requestedAmount ? (
+                          money(d.requestedAmount)
+                        ) : (
+                          <span className="faint">tbd</span>
+                        )}
+                      </td>
+                      <td>
+                        {d.paperGrade ? (
+                          <span className="grade">{d.paperGrade}</span>
+                        ) : (
+                          <span className="faint">—</span>
+                        )}
+                      </td>
+                      <td className="small">
+                        {d.ownerName ?? <span className="faint">unassigned</span>}
+                      </td>
+                      <td className="small lenders">
+                        {d.lenders.sent === 0 ? (
+                          <span className="faint">not sent</span>
+                        ) : (
+                          <LenderBar l={d.lenders} />
+                        )}
+                      </td>
+                      <td className="small when">{daysIn(lastTouch(d))}</td>
+                      <td className="small when">{daysIn(d.stageChangedAt)}</td>
+                      <td>
+                        <Status d={d} />
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+          <div className="bulk-bar">
+            <DealListKeys deals={peeks} />
+            <span className="row">
+              <select name="ownerId" aria-label="Rep to assign" defaultValue="">
+                <option value="">Unassigned</option>
+                {reps.map((r) => (
+                  <option key={r.id} value={r.id}>
+                    {r.name}
+                  </option>
+                ))}
+              </select>
+              <button type="submit" name="do" value="assign">
+                Assign rep
+              </button>
+            </span>
+            <details className="bulk-close">
+              <summary>Close deals…</summary>
+              <span className="row">
+                <select name="reason" aria-label="Reason for closing" defaultValue="">
+                  <option value="">Reason…</option>
+                  {Object.entries(BULK_CLOSE_REASONS).map(([key, label]) => (
+                    <option key={key} value={key}>
+                      {label}
+                    </option>
+                  ))}
+                </select>
+                <button type="submit" name="do" value="close">
+                  Close the selected deals
+                </button>
+                <span className="small muted">They leave the board; each can be reopened.</span>
+              </span>
+            </details>
+          </div>
+        </form>
       )}
       <p className="small faint list-foot">
+        <span className="keys-hint">
+          <kbd>J</kbd> <kbd>K</kbd> move · <kbd>Space</kbd> peek · <kbd>Enter</kbd> open ·{" "}
+          <kbd>X</kbd> select · <kbd>/</kbd> search
+        </span>
         {shown.length === deals.length
           ? `${deals.length} deals`
           : `${shown.length} of ${deals.length} deals`}
@@ -518,62 +611,122 @@ async function List({
   );
 }
 
-/** The pipeline as six columns, one card per deal. */
-function Board({ deals }: { deals: ListDeal[] }) {
+const BOARD_FOLD = 15;
+
+/** A board card: the business, the money, the one status, grade, rep and time in the stage. */
+function Card({ d, column }: { d: ListDeal; column: string }) {
   return (
-    <div className="board">
-      {COLUMNS.map((col) => {
-        const inColumn = deals.filter((d) => columnOf(d) === col.key);
-        return (
-          <section className="column" key={col.key}>
-            <h3 title={col.hint}>
-              {col.label}
-              <span className="count">{inColumn.length}</span>
-            </h3>
-            {inColumn.length === 0 ? <p className="empty">No deals</p> : null}
-            {inColumn.map((d) => (
-              <a className="card" key={d.id} href={`/deals/${d.id}`}>
-                <span className="name" title={d.legalName}>
-                  {d.merchantName}
-                </span>
-                {d.bestOffer && (col.key === "offers" || col.key === "contract") ? (
-                  <span className="amount offer" title="The largest offer so far">
-                    {money(d.bestOffer.amount)}
-                    <span className="terms">
-                      {[
-                        d.bestOffer.factor,
-                        d.bestOffer.term,
-                        `${d.lenders.offers} offer${d.lenders.offers === 1 ? "" : "s"}`,
-                      ]
-                        .filter(Boolean)
-                        .join(" · ")}
-                    </span>
+    <a className="card" href={`/deals/${d.id}`}>
+      <span className="name" title={d.legalName}>
+        {d.merchantName}
+      </span>
+      {d.bestOffer && (column === "offers" || column === "contract") ? (
+        <span className="amount offer" title="The largest offer so far">
+          {money(d.bestOffer.amount)}
+          <span className="terms">
+            {[
+              d.bestOffer.factor,
+              d.bestOffer.term,
+              `${d.lenders.offers} offer${d.lenders.offers === 1 ? "" : "s"}`,
+            ]
+              .filter(Boolean)
+              .join(" · ")}
+          </span>
+        </span>
+      ) : (
+        <span className="amount">
+          {d.requestedAmount ? money(d.requestedAmount) : <span className="faint">amount tbd</span>}
+        </span>
+      )}
+      <Status d={d} />
+      <span className="meta">
+        <span>
+          {d.paperGrade ? <span className="grade">{d.paperGrade}</span> : null} {d.ownerName ?? ""}
+        </span>
+        <span className="faint" title="Time in this stage">
+          {daysIn(d.stageChangedAt)}
+        </span>
+      </span>
+    </a>
+  );
+}
+
+/**
+ * The pipeline as six columns, one card per deal. Each column says how many deals it holds, the
+ * money in it and the median time deals have sat there; past 15 cards the rest fold away.
+ */
+function Board({ deals, params, userId }: { deals: ListDeal[]; params: Params; userId: string }) {
+  const query = parseListQuery(params);
+  const shown = filterDeals(deals, { ...query, stage: null });
+  const byRep = params.group === "rep";
+  return (
+    <>
+      <div className="filter-row">
+        <SavedViews params={params} userId={userId} />
+        <a
+          className={`pill-filter ${byRep ? "on" : ""}`}
+          href={href(params, { group: byRep ? null : "rep" })}
+          aria-pressed={byRep}
+        >
+          Group by rep
+        </a>
+      </div>
+      <div className="board">
+        {COLUMNS.map((col) => {
+          const inColumn = shown.filter((d) => columnOf(d) === col.key);
+          const offers = col.key === "offers" || col.key === "contract";
+          const total = inColumn.reduce(
+            (sum, d) => sum + ((offers ? d.bestOffer?.amount : null) ?? d.requestedAmount ?? 0),
+            0,
+          );
+          const days = median(
+            inColumn.map((d) => Math.floor((Date.now() - d.stageChangedAt.getTime()) / 86_400_000)),
+          );
+          const ordered = byRep
+            ? [...inColumn].sort((a, b) =>
+                (a.ownerName ?? "\uffff").localeCompare(b.ownerName ?? "\uffff"),
+              )
+            : inColumn;
+          const item = (d: ListDeal, i: number) => (
+            <Fragment key={d.id}>
+              {byRep && (i === 0 || ordered[i - 1]!.ownerName !== d.ownerName) ? (
+                <h4 className="group">
+                  {d.ownerName ?? "Unassigned"}
+                  <span className="count">
+                    {ordered.filter((x) => x.ownerName === d.ownerName).length}
                   </span>
-                ) : (
-                  <span className="amount">
-                    {d.requestedAmount ? (
-                      money(d.requestedAmount)
-                    ) : (
-                      <span className="faint">amount tbd</span>
-                    )}
-                  </span>
-                )}
-                <Status d={d} />
-                <span className="meta">
-                  <span>
-                    {d.paperGrade ? <span className="grade">{d.paperGrade}</span> : null}{" "}
-                    {d.ownerName ?? ""}
-                  </span>
-                  <span className="faint" title="Time in this stage">
-                    {daysIn(d.stageChangedAt)}
-                  </span>
-                </span>
-              </a>
-            ))}
-          </section>
-        );
-      })}
-    </div>
+                </h4>
+              ) : null}
+              <Card d={d} column={col.key} />
+            </Fragment>
+          );
+          return (
+            <section className="column" key={col.key}>
+              <header>
+                <h3 title={col.hint}>
+                  {col.label}
+                  <span className="count">{inColumn.length}</span>
+                </h3>
+                {inColumn.length ? (
+                  <p className="figures">
+                    {total ? shortMoney(total) : "no amounts"}
+                    {days !== null ? ` · median ${Math.round(days)}d here` : ""}
+                  </p>
+                ) : null}
+              </header>
+              {inColumn.length === 0 ? <p className="empty">No deals</p> : null}
+              {ordered.slice(0, BOARD_FOLD).map(item)}
+              {ordered.length > BOARD_FOLD ? (
+                <details className="more-cards">
+                  <summary>Show {ordered.length - BOARD_FOLD} more</summary>
+                  {ordered.slice(BOARD_FOLD).map((d, i) => item(d, i + BOARD_FOLD))}
+                </details>
+              ) : null}
+            </section>
+          );
+        })}
+      </div>
+    </>
   );
 }
 
