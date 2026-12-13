@@ -194,11 +194,25 @@ export interface ListQuery {
   rep: string | null;
   q: string;
   quiet: boolean;
+  /** Only deals that need a person: anything Attention ranks above "waiting". */
+  attention: boolean;
+  /** Only deals a lender has made an offer on. */
+  offer: boolean;
+  grade: string | null;
+  /** A band of the requested amount. */
+  amount: AmountBand | null;
   /** Show the deals made to try the CRM out as well. */
   test: boolean;
   sort: Sort;
   dir: "asc" | "desc";
 }
+
+export const AMOUNT_BANDS = {
+  lt25: { label: "Under $25K", min: 0, max: 25_000 },
+  "25to100": { label: "$25K to $100K", min: 25_000, max: 100_000 },
+  gt100: { label: "Over $100K", min: 100_000, max: Infinity },
+} as const;
+export type AmountBand = keyof typeof AMOUNT_BANDS;
 
 /** The list's filters and order from the URL; anything odd falls back to the default. */
 export function parseListQuery(p: Record<string, string | undefined>): ListQuery {
@@ -210,6 +224,10 @@ export function parseListQuery(p: Record<string, string | undefined>): ListQuery
     rep: p.rep ? p.rep : null,
     q: (p.q ?? "").trim(),
     quiet: p.quiet === "1",
+    attention: p.attention === "1",
+    offer: p.offer === "1",
+    grade: /^[ABCD]$/.test(p.grade ?? "") ? p.grade! : null,
+    amount: p.amount && p.amount in AMOUNT_BANDS ? (p.amount as AmountBand) : null,
     test: p.test === "1",
     sort,
     dir: p.dir === "asc" || p.dir === "desc" ? p.dir : defaultDir,
@@ -224,6 +242,14 @@ export function filterDeals<T extends ListDeal>(deals: T[], q: ListQuery): T[] {
     if (q.rep === "none" && d.ownerId) return false;
     if (q.rep && q.rep !== "none" && d.ownerId !== q.rep) return false;
     if (q.quiet && d.quietDays === null) return false;
+    if (q.attention && (dealStatus(d)?.rank ?? 0) === 0) return false;
+    if (q.offer && d.lenders.offers === 0) return false;
+    if (q.grade && d.paperGrade !== q.grade) return false;
+    if (q.amount) {
+      const band = AMOUNT_BANDS[q.amount];
+      if (d.requestedAmount === null) return false;
+      if (d.requestedAmount < band.min || d.requestedAmount >= band.max) return false;
+    }
     if (
       needle &&
       !d.merchantName.toLowerCase().includes(needle) &&

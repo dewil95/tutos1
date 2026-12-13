@@ -67,6 +67,44 @@ export function declineLine(
   return { text: "Reason not read", read: false };
 }
 
+const NAME_NOISE = /\b(llc|inc|incorporated|corp|corporation|co|company|ltd|dba|the|and|of)\b/g;
+const nameKey = (name: string) =>
+  name
+    .toLowerCase()
+    .replace(/[^a-z0-9 ]/g, " ")
+    .replace(NAME_NOISE, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+
+/**
+ * Whether the business a lender names in its reply is plainly another one than this deal's.
+ * Lenders shorten and misspell names, so a shared word of four letters or more is a match;
+ * only a name with nothing in common counts.
+ */
+export function namesAnotherBusiness(replyName: string | null, dealNames: string[]): boolean {
+  const said = nameKey(replyName ?? "");
+  if (said.length < 4) return false;
+  const words = new Set(said.split(" ").filter((w) => w.length >= 4));
+  for (const name of dealNames) {
+    const key = nameKey(name);
+    if (!key) continue;
+    if (key.includes(said) || said.includes(key)) return false;
+    if (key.split(" ").some((w) => words.has(w))) return false;
+  }
+  return dealNames.some((n) => nameKey(n));
+}
+
+/** Why an AI-read offer should be checked before it is quoted, or null when nothing stands out. */
+export function offerDoubt(
+  reply: { merchantName?: string | null; confidence?: number | null },
+  dealNames: string[],
+): string | null {
+  if (namesAnotherBusiness(reply.merchantName ?? null, dealNames))
+    return `The reply names "${reply.merchantName}": check it is this deal`;
+  if (reply.confidence != null && reply.confidence < 0.75) return "Read with low confidence";
+  return null;
+}
+
 /** A date as the rep thinks of it: "today", "3d ago", "5w ago". */
 export function ago(date: Date, now = Date.now()): string {
   const days = Math.floor((now - date.getTime()) / 86_400_000);

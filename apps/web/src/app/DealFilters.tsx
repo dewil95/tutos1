@@ -2,44 +2,70 @@
 
 import { useRef } from "react";
 
-/** Search, rep and "quiet only" for the deals list; each change reloads the list at once. */
+export interface DealFilterValues {
+  q: string;
+  rep: string;
+  grade: string;
+  amount: string;
+  quiet: boolean;
+  offer: boolean;
+  attention: boolean;
+}
+
+/**
+ * The deals list's filters as a row of pills: each change reloads the list at once, a filter
+ * that is on is lit, and Clear drops them all.
+ */
 export function DealFilters({
-  q,
-  rep,
-  quiet,
+  values,
   reps,
+  amounts,
   keep,
   clearHref,
 }: {
-  q: string;
-  rep: string;
-  quiet: boolean;
+  values: DealFilterValues;
   reps: { id: string; name: string }[];
-  /** Other query parameters to carry along (stage, sort, dir). */
+  amounts: { key: string; label: string }[];
+  /** Other query parameters to carry along (stage, sort, dir, test). */
   keep: Record<string, string>;
   clearHref: string;
 }) {
   const form = useRef<HTMLFormElement>(null);
   const submit = () => form.current?.requestSubmit();
-  const active = q !== "" || rep !== "" || quiet;
+  const v = values;
+  const active =
+    v.q !== "" || v.rep !== "" || v.grade !== "" || v.amount !== "" || v.quiet || v.offer;
+  const toggle = (name: string, on: boolean, label: string) => (
+    <label className={`pill-filter ${on ? "on" : ""}`}>
+      <input type="checkbox" name={name} value="1" defaultChecked={on} onChange={submit} />
+      {label}
+    </label>
+  );
   return (
     <form ref={form} method="get" action="/" className="filters" role="search">
-      {Object.entries(keep).map(([k, v]) => (
-        <input key={k} type="hidden" name={k} value={v} />
+      {Object.entries(keep).map(([k, value]) => (
+        <input key={k} type="hidden" name={k} value={value} />
       ))}
+      {v.attention ? <input type="hidden" name="attention" value="1" /> : null}
       <input
         type="search"
         name="q"
-        defaultValue={q}
+        defaultValue={v.q}
         placeholder="Search business"
         aria-label="Search business"
         autoComplete="off"
         onBlur={(e) => {
-          if (e.currentTarget.value.trim() !== q) submit();
+          if (e.currentTarget.value.trim() !== v.q) submit();
         }}
       />
-      <select name="rep" defaultValue={rep} aria-label="Rep" onChange={submit}>
-        <option value="">All reps</option>
+      <select
+        name="rep"
+        defaultValue={v.rep}
+        aria-label="Rep"
+        onChange={submit}
+        className={`pill-filter ${v.rep ? "on" : ""}`}
+      >
+        <option value="">Rep</option>
         <option value="none">Unassigned</option>
         {reps.map((r) => (
           <option key={r.id} value={r.id}>
@@ -47,10 +73,36 @@ export function DealFilters({
           </option>
         ))}
       </select>
-      <label className="check">
-        <input type="checkbox" name="quiet" value="1" defaultChecked={quiet} onChange={submit} />
-        Quiet only
-      </label>
+      <select
+        name="grade"
+        defaultValue={v.grade}
+        aria-label="Grade"
+        onChange={submit}
+        className={`pill-filter ${v.grade ? "on" : ""}`}
+      >
+        <option value="">Grade</option>
+        {["A", "B", "C", "D"].map((g) => (
+          <option key={g} value={g}>
+            Grade {g}
+          </option>
+        ))}
+      </select>
+      <select
+        name="amount"
+        defaultValue={v.amount}
+        aria-label="Requested amount"
+        onChange={submit}
+        className={`pill-filter ${v.amount ? "on" : ""}`}
+      >
+        <option value="">Requested</option>
+        {amounts.map((a) => (
+          <option key={a.key} value={a.key}>
+            {a.label}
+          </option>
+        ))}
+      </select>
+      {toggle("offer", v.offer, "Has offer")}
+      {toggle("quiet", v.quiet, "Quiet")}
       {active ? (
         <a className="small muted" href={clearHref}>
           Clear

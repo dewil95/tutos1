@@ -1,30 +1,16 @@
 import type { DealStage } from "@mca/db";
+import { COLUMNS } from "@/server/dealList";
 import { RepSelect } from "./RepSelect";
 
-const STEPS: { label: string; stages: DealStage[] }[] = [
-  { label: "Documents", stages: ["INTAKE", "DOCS_REQUESTED"] },
-  { label: "Scrub", stages: ["DOCS_RECEIVED", "PRE_UNDERWRITING"] },
-  { label: "Submitted", stages: ["READY_TO_SUBMIT", "SUBMITTED"] },
-  { label: "Offers", stages: ["OFFERS_RECEIVED"] },
-  { label: "Contract", stages: ["OFFER_ACCEPTED", "STIPS", "CONTRACT_OUT"] },
-  { label: "Funded", stages: ["FUNDED", "RENEWAL_ELIGIBLE"] },
-];
-
-const SECTIONS = [
-  ["merchant", "Merchant"],
-  ["whatsapp", "WhatsApp"],
-  ["lenders", "Lender status"],
-  ["ship", "Ship the file"],
-  ["files", "Files"],
-  ["scrub", "Bank scrub"],
-  ["risk", "Risk report"],
-  ["timeline", "Timeline"],
-] as const;
+/** The same six steps, by the same names, as the columns of the deals board. */
+const STEPS = COLUMNS.map((c) => ({ key: c.key, label: c.label }));
 
 export interface DealHeaderProps {
   name: string;
   legalName: string;
   stage: DealStage;
+  /** The board column the deal sits in (see columnOf). */
+  column: string;
   grade: string | null;
   requested: number | null;
   state: string | null;
@@ -43,10 +29,10 @@ export interface DealHeaderProps {
 
 const money = (n: number) => `$${Math.round(n).toLocaleString("en-US")}`;
 
-/** Where the deal is (stage stepper), the facts a closer asks first, and jump links. */
+/** Where the deal is (the board's six steps) and the facts a closer asks first. */
 export function DealHeader(p: DealHeaderProps) {
   const closed = p.stage === "DECLINED" || p.stage === "DEAD";
-  const current = STEPS.findIndex((s) => s.stages.includes(p.stage));
+  const current = STEPS.findIndex((s) => s.key === p.column);
   return (
     <>
       <header className="deal-head">
@@ -125,15 +111,6 @@ export function DealHeader(p: DealHeaderProps) {
           ))}
         </ol>
       </header>
-      <nav className="subnav" aria-label="Deal sections">
-        {SECTIONS.filter(([id]) => id !== "whatsapp" || p.source === "whatsapp").map(
-          ([id, label]) => (
-            <a key={id} href={`#${id}`}>
-              {label}
-            </a>
-          ),
-        )}
-      </nav>
     </>
   );
 }

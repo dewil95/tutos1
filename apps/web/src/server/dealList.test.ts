@@ -57,6 +57,10 @@ describe("deal list", () => {
       rep: null,
       q: "",
       quiet: false,
+      attention: false,
+      offer: false,
+      grade: null,
+      amount: null,
       test: false,
       sort: "attention",
       dir: "desc",
@@ -161,5 +165,28 @@ describe("deal list", () => {
     expect(
       ["TEST Sample Grill LLC", "test co", "Testa Rossa Cafe", "Contest LLC"].map(isTestName),
     ).toEqual([true, true, false, false]);
+  });
+
+  it("filters by grade, requested amount, offers and what needs a person", () => {
+    const deals = [
+      deal({ id: "small A", paperGrade: "A", requestedAmount: 10_000 }),
+      deal({ id: "mid C", paperGrade: "C", requestedAmount: 25_000, quietDays: 9 }),
+      deal({
+        id: "big offer",
+        requestedAmount: 250_000,
+        lenders: { sent: 4, replied: 2, offers: 1, declined: 1 },
+      }),
+      deal({ id: "no amount", requestedAmount: null }),
+    ];
+    const ids = (p: Record<string, string>) =>
+      filterDeals(deals, parseListQuery(p)).map((d) => d.id);
+    expect(ids({ grade: "C" })).toEqual(["mid C"]);
+    expect(ids({ grade: "Z" })).toHaveLength(4);
+    expect(ids({ amount: "lt25" })).toEqual(["small A"]);
+    expect(ids({ amount: "25to100" })).toEqual(["mid C"]);
+    expect(ids({ amount: "gt100" })).toEqual(["big offer"]);
+    expect(ids({ amount: "bogus" })).toHaveLength(4);
+    expect(ids({ offer: "1" })).toEqual(["big offer"]);
+    expect(ids({ attention: "1" })).toEqual(["mid C"]);
   });
 });

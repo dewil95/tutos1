@@ -1979,3 +1979,293 @@ details.declined-group[open] > summary::after {
 details.declined-group[open] > summary {
   margin-bottom: 8px;
 }
+
+/* ---------- Today: four figures, each a link to the deals behind it ---------- */
+.kpis {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 12px;
+  margin-bottom: 16px;
+}
+.kpis a {
+  display: grid;
+  gap: 2px;
+  padding: 12px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  color: inherit;
+  text-decoration: none;
+  transition: border-color 0.12s;
+}
+.kpis a:hover {
+  border-color: var(--line-strong);
+}
+.kpis a[aria-current="page"] {
+  border-color: var(--accent);
+}
+.kpis .label {
+  font-size: 12px;
+  color: var(--muted);
+}
+.kpis .value {
+  font-size: 20px;
+  font-weight: 600;
+  line-height: 1.3;
+  font-variant-numeric: tabular-nums;
+}
+.kpis .value .unit {
+  font-size: 14px;
+  font-weight: 500;
+  color: var(--muted);
+}
+.kpis .note {
+  font-size: 12px;
+  color: var(--faint);
+  font-variant-numeric: tabular-nums;
+}
+.kpis .note.up {
+  color: var(--good);
+}
+.kpis .note.down {
+  color: var(--warn);
+}
+@media (max-width: 860px) {
+  .kpis {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+/* ---------- Filters as pills ---------- */
+.filter-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  margin-bottom: 12px;
+}
+.filter-row .filters {
+  margin-bottom: 0;
+}
+.pill-filter {
+  height: 32px;
+  border-radius: 999px;
+  border: 1px solid var(--line-strong);
+  background: var(--surface);
+  color: var(--muted);
+  font-size: 13px;
+  padding: 0 12px;
+}
+label.pill-filter {
+  display: inline-flex;
+  align-items: center;
+  cursor: pointer;
+  user-select: none;
+}
+label.pill-filter input {
+  position: absolute;
+  opacity: 0;
+  pointer-events: none;
+}
+label.pill-filter:has(input:focus-visible) {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+.pill-filter:hover {
+  color: var(--ink);
+}
+.pill-filter.on {
+  color: var(--ink);
+  border-color: var(--faint);
+  background: var(--surface-2);
+}
+.filters input[type="search"] {
+  height: 32px;
+  border-radius: 999px;
+  padding: 0 12px;
+}
+
+/* ---------- Lenders on a deal, as one bar ---------- */
+.lender-bar {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  white-space: nowrap;
+}
+.lender-bar .bar {
+  display: flex;
+  width: 96px;
+  height: 6px;
+  gap: 1px;
+  border-radius: 3px;
+  overflow: hidden;
+}
+.lender-bar .bar i {
+  flex: 1 1 0;
+  min-width: 2px;
+}
+.lender-bar .bar .good {
+  background: var(--good);
+}
+.lender-bar .bar .wait {
+  background: var(--wait);
+}
+.lender-bar .bar .bad {
+  background: var(--bad);
+  opacity: 0.7;
+}
+.lender-bar .bar .none {
+  background: var(--line-strong);
+}
+.lender-bar .good {
+  color: var(--good);
+}
+
+/* ---------- Offers as cards ---------- */
+.offer-cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
+  gap: 12px;
+  margin: 12px 0 16px;
+}
+.offer-card {
+  display: grid;
+  gap: 4px;
+  align-content: start;
+  padding: 12px;
+  background: var(--surface-2);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+}
+.offer-card header {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 8px;
+  font-size: 13px;
+}
+.offer-card header strong {
+  font-weight: 500;
+}
+.offer-card .amount {
+  font-size: 20px;
+  font-weight: 600;
+  line-height: 1.3;
+  color: var(--good);
+  font-variant-numeric: tabular-nums;
+}
+.offer-card .terms {
+  font-size: 12px;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+.offer-card .check {
+  margin: 4px 0 0;
+  color: var(--faint);
+}
+.offer-card .check .st {
+  white-space: normal;
+}
+.offer-card details.more ul {
+  margin: 4px 0 0;
+  padding-left: 16px;
+}
+.offer-card details.contract {
+  margin-top: 8px;
+}
+.offer-card details.contract > summary {
+  display: inline-flex;
+  list-style: none;
+  cursor: pointer;
+  padding: 6px 12px;
+  border-radius: 6px;
+  background: var(--accent);
+  color: var(--accent-ink);
+  font-size: 13px;
+  font-weight: 600;
+}
+.offer-card details.contract > summary::-webkit-details-marker {
+  display: none;
+}
+.offer-card details.contract[open] > summary {
+  margin-bottom: 8px;
+}
+
+/* ---------- Deal page: the tabs, and the deal at a glance beside them ---------- */
+.content:has(> .deal-layout) {
+  max-width: 1320px;
+}
+.deal-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 300px;
+  gap: 16px;
+  align-items: start;
+}
+.deal-main {
+  min-width: 0;
+}
+.deal-rail {
+  position: sticky;
+  top: 12px;
+  display: grid;
+  gap: 12px;
+  margin-top: 4px;
+}
+.deal-rail section {
+  padding: 12px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+}
+.deal-rail h3 {
+  margin: 0 0 8px;
+}
+.deal-rail dl {
+  display: grid;
+  gap: 4px;
+  margin: 0 0 4px;
+  font-size: 13px;
+}
+.deal-rail dl div {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+}
+.deal-rail dt {
+  color: var(--muted);
+}
+.deal-rail dd {
+  margin: 0;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+.deal-rail dl div.wide dd {
+  text-align: left;
+}
+.deal-rail dl div.wide .st {
+  white-space: normal;
+  align-items: baseline;
+  font-weight: 400;
+}
+.deal-rail ul.recent {
+  list-style: none;
+  margin: 0 0 8px;
+  padding: 0;
+  display: grid;
+  gap: 8px;
+}
+.deal-rail ul.recent div {
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+@media (max-width: 1100px) {
+  .deal-layout {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .deal-rail {
+    position: static;
+  }
+}
