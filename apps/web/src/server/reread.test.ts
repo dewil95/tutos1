@@ -5,13 +5,19 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { databaseReady } from "./testDb";
 
 // Made-up merchants, lenders and addresses; the messages follow real misreads.
-const model = vi.hoisted(() => ({ answer: null as unknown, calls: 0, files: 0 }));
+const model = vi.hoisted(() => ({
+  answer: null as unknown,
+  /** Answers for the next calls, in order; when empty, `answer` is given. */
+  next: [] as unknown[],
+  calls: 0,
+  files: 0,
+}));
 vi.mock("@mca/ai", async (orig) => ({
   ...(await orig<typeof import("@mca/ai")>()),
   runFunderReplyParsing: vi.fn(async (_c: unknown, input: { attachments?: unknown[] }) => {
     model.calls++;
     model.files = input.attachments?.length ?? 0;
-    return { data: model.answer, record: {} };
+    return { data: model.next.length ? model.next.shift() : model.answer, record: {} };
   }),
 }));
 vi.mock("./ai", () => ({ llmClient: () => ({ provider: "gemini", structured: vi.fn() }) }));
@@ -224,6 +230,10 @@ describe.runIf(await databaseReady())("re-reading lender replies already read", 
     });
     mail.messages.set("gmail-picture", { inlineImages: [part("image001.png", 180_000)] });
     mail.messages.set("gmail-logo", { inlineImages: [part("lender-logo.png", 180_000)] });
+    // A compact screenshot of an offer grid, under the size kept on arrival, beside a tiny icon.
+    mail.messages.set("gmail-small", {
+      inlineImages: [part("image.png", 22_000), part("dot.png", 900)],
+    });
   });
   afterAll(async () => {
     await purgeTenant(prisma, tenantId);
@@ -305,5 +315,61 @@ describe.runIf(await databaseReady())("re-reading lender replies already read", 
     // One line per reply in the log, not a second one for the second reading.
     expect((sub.rawStatusLog as unknown[]).length).toBe(2);
     expect(await prisma.stipulation.count({ where: { dealId } })).toBe(0);
+  });
+
+  it("looks again with every picture when a new reply's offer is in one that was not kept", async () => {
+    const funder = await prisma.funder.create({ data: { tenantId, name: "Small Picture Lender" } });
+    const sub = await prisma.submission.create({
+      data: { dealId, funderId: funder.id, channel: "EMAIL", status: "SENT" },
+    });
+    const reply = (gmail: string | null) =>
+      prisma.activity.create({
+        data: {
+          tenantId,
+          dealId,
+          type: "EMAIL",
+          direction: "INBOUND",
+          subject: "Re: New Deal Submission - Sample Diner LLC",
+          body: "Good news, approved. Terms below.\n[cid:0b7c11d2-55aa-4e0f]\nLet us know.",
+          externalId: gmail,
+          occurredAt: new Date(),
+        },
+      });
+    const job = (activityId: string) =>
+      ({ tenantId, payload: { activityId, submissionId: sub.id } }) as never;
+    const blind = { ...read("APPROVED"), offerInImage: true };
+    const seen = read("APPROVED", [row({ advanceAmount: 31000, factorRate: 1.42, termDays: 90 })]);
+
+    const a = await reply("gmail-small");
+    model.calls = 0;
+    const kept = mail.stored.length;
+    model.next = [blind, seen];
+    await handleParseReply(prisma, job(a.id));
+    // The 22 KB screenshot is fetched (the 900-byte icon is not) and the reply read once more.
+    expect(mail.stored.slice(kept)).toEqual(["image.png"]);
+    expect(model.calls).toBe(2);
+    expect(model.files).toBe(1);
+    const after = (await prisma.activity.findUniqueOrThrow({ where: { id: a.id } }))
+      .aiSummary as unknown as FunderReply;
+    expect(after.offers[0]).toMatchObject({ advanceAmount: 31000, termDays: 90 });
+    expect((await prisma.submission.findUniqueOrThrow({ where: { id: sub.id } })).status).toBe(
+      "APPROVED",
+    );
+    // One event for the one reply, whatever number of readings it took.
+    expect(
+      await prisma.dealEvent.count({
+        where: { dealId, type: "funder_approved", payload: { path: "$.activityId", equals: a.id } },
+      }),
+    ).toBe(1);
+
+    // No picture in the message at all: the first reading stands, at the cost of one call.
+    const b = await reply(null);
+    model.calls = 0;
+    model.next = [blind];
+    await handleParseReply(prisma, job(b.id));
+    expect(model.calls).toBe(1);
+    expect(
+      (await prisma.activity.findUniqueOrThrow({ where: { id: b.id } })).aiSummary,
+    ).toMatchObject({ offerInImage: true, offers: [] });
   });
 });

@@ -196,6 +196,17 @@ export function formatTelegramEvent(
   }
 }
 
+/** Mail programs leave "[cid:…]" or "[image: …]" in the text where a picture was pasted. */
+export function hasPastedPicture(body: string | null | undefined): boolean {
+  return /\[cid:[^\]]+\]|\[image:[^\]]*\]/i.test(body ?? "");
+}
+
+/** Events that go into the deal's one growing message instead of a line of their own. */
+const inDealMessage = (type: string) => {
+  const kind = telegramEventFor(type);
+  return kind === "offer" || kind === "stips";
+};
+
 /** Telegram's limit is 4096 characters; a message near it starts a fresh one. */
 const MAX_BODY = 3800;
 
@@ -221,6 +232,13 @@ export function portalLinkFrom(body: string | null | undefined): string | null {
   return links.sort((a, b) => score(b) - score(a))[0] ?? null;
 }
 
+/** The documents a lender asks for, short enough for a chat: at most eight, each cut at 90. */
+export function stipList(stips: string[] | null | undefined): string[] {
+  const names = (stips ?? []).map((s) => s.trim().replace(/\s+/g, " ")).filter(Boolean);
+  const shown = names.slice(0, 8).map((s) => (s.length > 90 ? `${s.slice(0, 89)}…` : s));
+  return names.length > 8 ? [...shown, `and ${names.length - 8} more`] : shown;
+}
+
 export function formatOfferBlock(e: {
   type: string;
   funder: string | null;
@@ -228,18 +246,40 @@ export function formatOfferBlock(e: {
   offerInImage?: boolean;
   /** Where the terms are when they are not in the email: the lender's portal. */
   portalUrl?: string | null;
+  /** The email shows a picture pasted into its body: the terms are there, not in a portal. */
+  pastedPicture?: boolean;
+  /** The documents the lender asks for along with the offer. */
+  stips?: string[] | null;
   summary: string | null;
 }): string {
   const esc = escapeTelegramHtml;
   const name = e.funder ? esc(e.funder) : "Lender";
   const head = `<b>${name}</b>${e.type === "funder_offer_revised" ? " · revised" : ""}`;
   const options = (e.offers ?? []).map(formatOfferTerms).filter(Boolean);
-  if (options.length) return [head, ...options.map((t) => `  • ${t}`)].join("\n");
+  const stips = stipList(e.stips);
+  const needs = stips.length ? [`  📎 needs: ${stips.map(esc).join("; ")}`] : [];
+  if (options.length) return [head, ...options.map((t) => `  • ${t}`), ...needs].join("\n");
   if (e.offerInImage) {
-    return e.portalUrl
-      ? `${head}\n  • offer received: the terms are in the lender's portal → <a href="${esc(e.portalUrl)}">open it</a>`
-      : `${head}\n  • offer received: the terms are in the lender's portal (no link in the email; open the email)`;
+    const where = e.pastedPicture
+      ? "  • offer received: the terms are in a picture the CRM could not read (open the email)"
+      : e.portalUrl
+        ? `  • offer received: the terms are in the lender's portal → <a href="${esc(e.portalUrl)}">open it</a>`
+        : "  • offer received: the terms are in the lender's portal (no link in the email; open the email)";
+    return [head, where, ...needs].join("\n");
   }
+  return [head, ...(e.summary ? [`  • ${esc(e.summary.slice(0, 200))}`] : []), ...needs].join("\n");
+}
+
+/** A lender's request for documents, as its block in the deal's message. */
+export function formatStipsBlock(e: {
+  funder: string | null;
+  stips?: string[] | null;
+  summary: string | null;
+}): string {
+  const esc = escapeTelegramHtml;
+  const head = `<b>${e.funder ? esc(e.funder) : "Lender"}</b> · 📎 asks for documents`;
+  const stips = stipList(e.stips);
+  if (stips.length) return [head, ...stips.map((s) => `  • ${esc(s)}`)].join("\n");
   return e.summary ? `${head}\n  • ${esc(e.summary.slice(0, 200))}` : head;
 }
 
@@ -259,9 +299,9 @@ export function appendOffer(
 }
 
 /**
- * Pushes the deal events since the cursor to every chat that wants them. Offers go into one
- * message per business per chat that the bot keeps editing as more lenders answer; everything
- * else is one line per event. Runs on the cron tick; a chat that fails is skipped this round
+ * Pushes the deal events since the cursor to every chat that wants them. Offers and requests
+ * for documents go into one message per business per chat that the bot keeps editing as more
+ * lenders answer; everything else is one line per event. Runs on the cron tick; a chat that fails is skipped this round
  * and tried again next time. Never throws.
  */
 export async function pushTelegramUpdates(
@@ -308,28 +348,39 @@ export async function pushTelegramUpdates(
       const kind = telegramEventFor(e.type);
       return kind && chat.events.includes(kind);
     });
-    // Offers: one growing message per business.
-    for (const e of wanted.filter((x) => telegramEventFor(x.type) === "offer")) {
+    // Offers and document requests: one growing message per business.
+    for (const e of wanted.filter((x) => inDealMessage(x.type))) {
       const p = (e.payload ?? {}) as { funder?: string; summary?: string; activityId?: string };
       const act = activities.find((a) => a.id === p.activityId);
       const reply = act?.aiSummary as {
         offers?: OfferOption[];
         offerInImage?: boolean;
+        stips?: string[];
       } | null;
       const name = e.deal.merchant.dba ?? e.deal.merchant.legalName;
-      const header = `💰 <b>Offers</b> · ${
+      const asksOnly = telegramEventFor(e.type) === "stips";
+      const header = `${asksOnly ? "📎 <b>Stips</b>" : "💰 <b>Offers</b>"} · ${
         chat.hideNames
           ? "a deal"
           : `<a href="${baseUrl}/deals/${e.dealId}">${escapeTelegramHtml(name)}</a>`
       }`;
-      const block = formatOfferBlock({
-        type: e.type,
-        funder: p.funder ?? null,
-        offers: reply?.offers ?? null,
-        offerInImage: reply?.offerInImage ?? false,
-        portalUrl: reply?.offerInImage ? portalLinkFrom(act?.body) : null,
-        summary: p.summary ?? null,
-      });
+      const block = asksOnly
+        ? formatStipsBlock({
+            funder: p.funder ?? null,
+            stips: reply?.stips ?? null,
+            summary: p.summary ?? null,
+          })
+        : formatOfferBlock({
+            type: e.type,
+            funder: p.funder ?? null,
+            offers: reply?.offers ?? null,
+            offerInImage: reply?.offerInImage ?? false,
+            portalUrl: reply?.offerInImage ? portalLinkFrom(act?.body) : null,
+            pastedPicture: hasPastedPicture(act?.body),
+            // Shown only to a chat that asked for stips.
+            stips: chat.events.includes("stips") ? (reply?.stips ?? null) : null,
+            summary: p.summary ?? null,
+          });
       const key = { tenantId, chatId: chat.id, dealId: e.dealId, kind: "offers" };
       const post = await prisma.telegramPost.findUnique({
         where: { tenantId_chatId_dealId_kind: key },
@@ -358,7 +409,7 @@ export async function pushTelegramUpdates(
       }
     }
     const lines = wanted
-      .filter((e) => telegramEventFor(e.type) !== "offer")
+      .filter((e) => !inDealMessage(e.type))
       .map((e) => {
         const aid = (e.payload as { activityId?: string } | null)?.activityId;
         const reply = activities.find((a) => a.id === aid)?.aiSummary as {
