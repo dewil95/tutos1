@@ -1851,6 +1851,20 @@ table.files-table td.num {
 .lender-meta.insight {
   color: var(--faint);
 }
+/* What a lender said in an earlier round of the business. */
+.lender-meta.before {
+  color: var(--muted);
+}
+.lender-meta.before.offer {
+  color: var(--good);
+}
+.lender-meta.before.declined {
+  color: var(--bad);
+}
+.earlier-rounds ul {
+  margin: 6px 0 0;
+  padding-left: 18px;
+}
 
 /* ---------- Status: a dot in the colour of what it means, then the words ---------- */
 /* Emerald: an offer, approved, funded. Amber: quiet, needs a follow-up. Rose: declined or

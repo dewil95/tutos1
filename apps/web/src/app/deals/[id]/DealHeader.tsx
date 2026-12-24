@@ -29,6 +29,10 @@ export interface DealHeaderProps {
   assign: (form: FormData) => Promise<void>;
   markDefault: (form: FormData) => Promise<void>;
   clearDefault: () => Promise<void>;
+  /** Which round of shopping this deal is, and the deals before and after it. */
+  round: { number: number; previousId: string | null; nextId: string | null };
+  /** Starts the next round as a new deal; null when this deal cannot be brought back. */
+  bringBack: (() => Promise<void>) | null;
 }
 
 const money = (n: number) => `$${Math.round(n).toLocaleString("en-US")}`;
@@ -50,6 +54,14 @@ export function DealHeader(p: DealHeaderProps) {
               {p.inDefault ? (
                 <span className="st bad default-mark" title={`Marked ${p.inDefault.since}`}>
                   Default
+                </span>
+              ) : null}
+              {p.round.number > 1 ? (
+                <span
+                  className="st wait default-mark"
+                  title="This business was shopped before and brought back"
+                >
+                  Round {p.round.number}
                 </span>
               ) : null}
             </h1>
@@ -85,7 +97,12 @@ export function DealHeader(p: DealHeaderProps) {
             </a>
           ) : null}
         </div>
-        {closed ? (
+        {p.round.nextId ? (
+          <p className="notice">
+            This business was brought back: <a href={`/deals/${p.round.nextId}`}>the new round</a>{" "}
+            has its files. This deal keeps what each lender answered.
+          </p>
+        ) : closed ? (
           <form action={p.reopen} className="notice warn row">
             <span>
               This deal is closed ({p.stage.toLowerCase()}
@@ -110,6 +127,26 @@ export function DealHeader(p: DealHeaderProps) {
             </form>
           </details>
         )}
+        {p.round.previousId ? (
+          <p className="small muted">
+            Round {p.round.number} for this business ·{" "}
+            <a href={`/deals/${p.round.previousId}?tab=lenders`}>the round before</a>
+          </p>
+        ) : null}
+        {p.bringBack ? (
+          <details className="close-deal">
+            <summary className="small muted">Bring back with new statements…</summary>
+            <form action={p.bringBack} className="row">
+              <button type="submit">Bring back as a new deal</button>
+              <span className="small muted">
+                For a new month: starts a new deal for this business with its application and
+                statements, to shop again from zero. Every lender can be sent again, with what it
+                said this time shown next to its name. This deal is closed and keeps its lenders and
+                their answers.
+              </span>
+            </form>
+          </details>
+        ) : null}
         {p.inDefault ? (
           <form action={p.clearDefault} className="notice warn row">
             <span>

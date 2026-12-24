@@ -62,6 +62,8 @@ export interface ListDeal {
   bestOffer?: BestOffer | null;
   /** The business is marked as in default with a funder. */
   defaulted?: boolean;
+  /** 2 or more: the business was shopped before on an older deal and brought back. */
+  round?: number;
 }
 
 export interface BestOffer {
@@ -212,6 +214,8 @@ export interface ListQuery {
   attention: boolean;
   /** Only deals a lender has made an offer on. */
   offer: boolean;
+  /** Only businesses brought back for another round. */
+  back: boolean;
   grade: string | null;
   /** A band of the requested amount. */
   amount: AmountBand | null;
@@ -242,6 +246,7 @@ export function parseListQuery(p: Record<string, string | undefined>): ListQuery
     quiet: p.quiet === "1",
     attention: p.attention === "1",
     offer: p.offer === "1",
+    back: p.back === "1",
     grade: /^[ABCD]$/.test(p.grade ?? "") ? p.grade! : null,
     amount: p.amount && p.amount in AMOUNT_BANDS ? (p.amount as AmountBand) : null,
     inDefault: p.default === "only" || p.default === "hide" ? p.default : null,
@@ -261,6 +266,7 @@ export function filterDeals<T extends ListDeal>(deals: T[], q: ListQuery): T[] {
     if (q.quiet && d.quietDays === null) return false;
     if (q.attention && (dealStatus(d)?.rank ?? 0) === 0) return false;
     if (q.offer && d.lenders.offers === 0) return false;
+    if (q.back && (d.round ?? 1) < 2) return false;
     if (q.grade && d.paperGrade !== q.grade) return false;
     if (q.inDefault === "only" && !d.defaulted) return false;
     if (q.inDefault === "hide" && d.defaulted) return false;

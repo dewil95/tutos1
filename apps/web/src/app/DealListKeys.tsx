@@ -13,6 +13,8 @@ export interface DealPeek {
   rep: string | null;
   /** The business is marked as in default with a funder. */
   defaulted?: boolean;
+  /** 2 or more: the business was brought back for another round. */
+  round?: number;
   status: { label: string; tone: string } | null;
   offer: string | null;
   lenders: {
@@ -154,6 +156,9 @@ export function DealListKeys({ deals }: { deals: DealPeek[] }) {
           </header>
           {d.status ? <span className={`st ${d.status.tone}`}>{d.status.label}</span> : null}
           {d.defaulted ? <span className="st bad default-mark">Default</span> : null}
+          {(d.round ?? 1) > 1 ? (
+            <span className="st wait default-mark">Round {d.round}</span>
+          ) : null}
           <dl>
             <div>
               <dt>Stage</dt>

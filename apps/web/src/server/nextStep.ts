@@ -174,7 +174,7 @@ function baseStep(d: NextStepInput): NextStep | null {
     return {
       tone: "bad",
       title: `All ${d.submissions.length} lender${d.submissions.length === 1 ? "" : "s"} declined.`,
-      detail: "Send the file to more lenders, or close the deal.",
+      detail: "Send the file to more lenders, bring it back with new statements, or close it.",
       action: to("Send to more lenders", "#ship"),
     };
   const replied = live.filter((s) => s.status !== "SENT" && s.status !== "DRAFT");

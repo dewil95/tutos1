@@ -83,7 +83,9 @@ describe("deal list", () => {
   });
 
   it("reads the filters from the URL and ignores nonsense", () => {
+    expect(parseListQuery({ back: "1" }).back).toBe(true);
     expect(parseListQuery({})).toEqual({
+      back: false,
       stage: null,
       rep: null,
       q: "",

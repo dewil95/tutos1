@@ -11,6 +11,14 @@ import { defaultPackage } from "@/server/documents";
 import { SizedFileInput } from "@/app/SizedFileInput";
 import { emailDryRun } from "@/server/env";
 import { otherDealsOfBusiness } from "@/server/merchants";
+import {
+  blocksSend,
+  earlierAnswers,
+  earlierRounds,
+  roundLinks,
+  ROUND_OVER,
+  type RoundFile,
+} from "@/server/bringBack";
 import { duplicateStatements, JOINABLE_STAGES } from "@/server/dealMerge";
 import { quietDays } from "@/server/quiet";
 import {
@@ -54,6 +62,7 @@ import {
   analyseDealStatements,
   assignRep,
   clearDefault,
+  bringBack,
   closeDeal,
   keepOffer,
   markDefault,
@@ -128,7 +137,7 @@ export default async function DealPage({
       }),
       prisma.submission.findMany({
         where: { deal: { merchantId: deal.merchantId } },
-        include: { funder: { select: { name: true } } },
+        include: { funder: { select: { name: true } }, deal: { select: { stage: true } } },
         orderBy: { createdAt: "asc" },
       }),
       prisma.funder.findMany({
@@ -230,10 +239,40 @@ export default async function DealPage({
   const preselected = new Set(
     defaultPackage(signedCopy ? packable : packable.filter((d) => d.uploadedVia !== "generated")),
   );
+  // A lender gets a business once per round: blocked by this deal and by other deals of the
+  // business still being shopped; rounds that are over show as what the lender said before.
+  const roundFiles: RoundFile[] = submissions.map((s) => ({
+    dealId: s.dealId,
+    dealStage: s.deal.stage,
+    funderId: s.funderId,
+    funderName: s.funder.name,
+    status: s.status,
+    sentAt: s.sentAt,
+    lastFunderMessageAt: s.lastFunderMessageAt,
+    declineReason: s.declineReason,
+    rawStatusLog: s.rawStatusLog,
+  }));
   const submittedFunderIds = new Set(
-    submissions.filter((s) => s.status !== "WITHDRAWN").map((s) => s.funderId),
+    roundFiles.filter((f) => blocksSend(f, id)).map((f) => f.funderId),
   );
   const thisDealSubs = submissions.filter((s) => s.dealId === id);
+  const rounds = earlierRounds(roundFiles, id);
+  const earlierIds = rounds.length
+    ? roundFiles
+        .filter((f) => f.dealId !== id && !blocksSend(f, id))
+        .flatMap((f) => loggedActivityIds(f.rawStatusLog))
+    : [];
+  const before = earlierAnswers(
+    roundFiles,
+    earlierIds.length
+      ? await prisma.activity.findMany({
+          where: { id: { in: earlierIds }, tenantId: user.tenantId },
+          select: { id: true, occurredAt: true, aiSummary: true },
+        })
+      : [],
+    id,
+  );
+  const links = await roundLinks(prisma, id);
   // A busy deal has more than 60 activities: the replies the status log points at are loaded
   // by id, so an approval from three weeks ago still shows its terms.
   const loggedIds = thisDealSubs.flatMap((s) => loggedActivityIds(s.rawStatusLog));
@@ -280,6 +319,7 @@ export default async function DealPage({
     tenant,
     history,
     alreadySubmitted: submittedFunderIds,
+    before,
     profile,
   });
 
@@ -652,6 +692,20 @@ export default async function DealPage({
         clearDefault={clearDefault.bind(null, id)}
         close={closeDeal.bind(null, id)}
         reopen={reopenDeal.bind(null, id)}
+        round={{
+          number: rounds.length + 1,
+          previousId: links.previous ?? rounds[0]?.dealId ?? null,
+          nextId: links.next,
+        }}
+        bringBack={
+          thisDealSubs.some((s) => s.status !== "DRAFT" && s.status !== "WITHDRAWN") &&
+          deal.stage !== "FUNDED" &&
+          deal.stage !== "RENEWAL_ELIGIBLE" &&
+          !links.next &&
+          !otherDeals.some((d) => d.merchantId === deal.merchantId && !ROUND_OVER.includes(d.stage))
+            ? bringBack.bind(null, id)
+            : null
+        }
       />
 
       {next ? (
@@ -706,6 +760,13 @@ export default async function DealPage({
         </p>
       ) : null}
       {flash.wa ? <p className="notice ok">{flash.wa}</p> : null}
+      {flash.back ? (
+        <p className="notice ok">
+          Brought back as a new deal: the application and statements are here, and every lender can
+          be sent again. Add the new statements under Files, then send. What each lender said last
+          time is next to its name.
+        </p>
+      ) : null}
       {flash.reading ? <p className="notice ok">Reading the application…</p> : null}
       {flash.saved ? <p className="notice ok">Application details saved.</p> : null}
       {flash.again ? (
@@ -788,8 +849,8 @@ export default async function DealPage({
                     ))}
                   </ul>
                   <p className="small muted">
-                    Same business by EIN or by record. Lenders are never sent the same merchant
-                    twice.
+                    Same business by EIN or by record. A lender is sent a business once per round:
+                    again only after the earlier deal is closed or funded.
                   </p>
                 </section>
               ) : null}
@@ -1064,6 +1125,24 @@ export default async function DealPage({
                         </span>
                       ) : null}
                     </p>
+                    {rounds.length ? (
+                      <div className="notice earlier-rounds">
+                        <strong>Shopped before.</strong> Every lender can be sent again; what each
+                        said last time is under its name.
+                        <ul className="small">
+                          {rounds.map((r) => (
+                            <li key={r.dealId}>
+                              <a href={`/deals/${r.dealId}?tab=lenders`}>
+                                {r.sentAt ? day(r.sentAt) : "Earlier round"}
+                              </a>
+                              : {r.offers.length} offered
+                              {r.offers.length ? ` (${r.offers.join(", ")})` : ""} ·{" "}
+                              {r.declined.length} declined · {r.open.length} no decision
+                            </li>
+                          ))}
+                        </ul>
+                      </div>
+                    ) : null}
                     <SelectTopLenders />
                     <ul className="lenders">
                       {shown.map((row) => (

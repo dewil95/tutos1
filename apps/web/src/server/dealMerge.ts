@@ -1,4 +1,4 @@
-import type { DealStage, PrismaClient } from "@mca/db";
+import type { DealStage, Prisma, PrismaClient } from "@mca/db";
 import { otherDealsOfBusiness } from "./merchants";
 import { hasSignedApplication, SIGNED_AT_UPLOAD } from "./webApplication";
 
@@ -38,7 +38,7 @@ export async function mergedInto(prisma: PrismaClient, dealId: string): Promise<
 }
 
 /**
- * Moves one deal's files, emails and upload signature onto another deal of the same business
+ * Moves one deal's files and emails, and copies its upload signature, onto another deal of the same business
  * and closes the first. A file the target already has (same bytes) is not moved, so no file is
  * on a deal twice.
  */
@@ -63,7 +63,11 @@ export async function mergeDealInto(
   const onTarget = new Set(have.map((d) => d.sha256));
   const moving = docs.filter((d) => !onTarget.has(d.sha256));
   const alreadyThere = docs.filter((d) => onTarget.has(d.sha256)).map((d) => d.fileName);
-  const moveSignature = !(await hasSignedApplication(prisma, toId));
+  // The timeline is append-only: a signature given at upload is copied onto the target, with
+  // its own time, and stays on the first deal too.
+  const signatures = (await hasSignedApplication(prisma, toId))
+    ? []
+    : await prisma.dealEvent.findMany({ where: { dealId: fromId, type: SIGNED_AT_UPLOAD } });
   const actor = input.actorId
     ? { actorType: "user", actorId: input.actorId }
     : { actorType: "system" };
@@ -73,14 +77,18 @@ export async function mergeDealInto(
       data: { dealId: toId, merchantId: to.merchantId },
     }),
     prisma.activity.updateMany({ where: { dealId: fromId }, data: { dealId: toId } }),
-    ...(moveSignature
-      ? [
-          prisma.dealEvent.updateMany({
-            where: { dealId: fromId, type: SIGNED_AT_UPLOAD },
-            data: { dealId: toId },
-          }),
-        ]
-      : []),
+    ...signatures.map((e) =>
+      prisma.dealEvent.create({
+        data: {
+          dealId: toId,
+          type: e.type,
+          actorType: e.actorType,
+          actorId: e.actorId,
+          payload: e.payload as Prisma.InputJsonValue,
+          createdAt: e.createdAt,
+        },
+      }),
+    ),
     prisma.deal.update({
       where: { id: fromId },
       data: {
