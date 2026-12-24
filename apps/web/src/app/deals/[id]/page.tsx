@@ -51,7 +51,9 @@ import { AscendApplicationPanel } from "./AscendApplicationPanel";
 import {
   analyseDealStatements,
   assignRep,
+  clearDefault,
   closeDeal,
+  markDefault,
   mergeIntoDeal,
   confirmClawback,
   relabelDocument,
@@ -345,6 +347,7 @@ export default async function DealPage({
         (m, s) => (s.sentAt && (!m || s.sentAt > m) ? s.sentAt : m),
         null,
       ),
+      defaulted: !!deal.merchant.defaultedAt,
     }),
     stage: deal.stage,
     reading: reading?.state ?? null,
@@ -603,6 +606,21 @@ export default async function DealPage({
         source={deal.source}
         driveFolderId={deal.driveFolderId}
         lostReason={deal.lostReason}
+        inDefault={
+          deal.merchant.defaultedAt
+            ? {
+                since: deal.merchant.defaultedAt.toLocaleDateString("en-US", {
+                  month: "short",
+                  day: "numeric",
+                  year: "numeric",
+                  timeZone: "America/New_York",
+                }),
+                note: deal.merchant.defaultNote,
+              }
+            : null
+        }
+        markDefault={markDefault.bind(null, id)}
+        clearDefault={clearDefault.bind(null, id)}
         close={closeDeal.bind(null, id)}
         reopen={reopenDeal.bind(null, id)}
       />

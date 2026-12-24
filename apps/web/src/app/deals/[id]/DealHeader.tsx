@@ -21,10 +21,14 @@ export interface DealHeaderProps {
   source: string;
   driveFolderId: string | null;
   lostReason: string | null;
+  /** Set when the business is marked as in default with a funder. */
+  inDefault: { since: string; note: string | null } | null;
   /** Server actions bound to this deal. */
   close: (form: FormData) => Promise<void>;
   reopen: () => Promise<void>;
   assign: (form: FormData) => Promise<void>;
+  markDefault: (form: FormData) => Promise<void>;
+  clearDefault: () => Promise<void>;
 }
 
 const money = (n: number) => `$${Math.round(n).toLocaleString("en-US")}`;
@@ -41,7 +45,14 @@ export function DealHeader(p: DealHeaderProps) {
             <p className="crumbs">
               <a href="/">Deals</a> / {p.name}
             </p>
-            <h1>{p.name}</h1>
+            <h1>
+              {p.name}{" "}
+              {p.inDefault ? (
+                <span className="st bad default-mark" title={`Marked ${p.inDefault.since}`}>
+                  Default
+                </span>
+              ) : null}
+            </h1>
             {p.legalName !== p.name ? <div className="small muted">{p.legalName}</div> : null}
             <div className="facts">
               <span>
@@ -96,6 +107,33 @@ export function DealHeader(p: DealHeaderProps) {
               <input name="note" placeholder="Note (optional)" />
               <button type="submit">Close deal</button>
               <span className="small muted">Takes it off the board; history is kept.</span>
+            </form>
+          </details>
+        )}
+        {p.inDefault ? (
+          <form action={p.clearDefault} className="notice warn row">
+            <span>
+              In default with a funder since {p.inDefault.since}
+              {p.inDefault.note ? `: ${p.inDefault.note}` : ""}. Follow-up reminders come every 30
+              days; everything else works as usual. The mark is on every deal of this business.
+            </span>
+            <button type="submit">Clear the mark</button>
+          </form>
+        ) : (
+          <details className="close-deal">
+            <summary className="small muted">Mark as default…</summary>
+            <form action={p.markDefault} className="row">
+              <input
+                name="note"
+                placeholder="With which funder, how much (optional)"
+                aria-label="Note about the default"
+                maxLength={300}
+              />
+              <button type="submit">Mark as default</button>
+              <span className="small muted">
+                For a business that defaulted on an advance: marked on the list and the board, and
+                chased every 30 days in place of 7. The deal stays open.
+              </span>
             </form>
           </details>
         )}

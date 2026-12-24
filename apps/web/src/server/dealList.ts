@@ -60,6 +60,8 @@ export interface ListDeal {
   isTest?: boolean;
   /** The largest offer a lender has made, as read from its reply. */
   bestOffer?: BestOffer | null;
+  /** The business is marked as in default with a funder. */
+  defaulted?: boolean;
 }
 
 export interface BestOffer {
@@ -95,6 +97,8 @@ const WHATSAPP_LABEL: Record<string, string> = {
 };
 /** An offer nobody has acted on for this many days is the first thing to deal with. */
 const OFFER_WAITING_DAYS = 3;
+/** The same for a business in default: as long as before it counts as quiet. */
+const DEFAULT_OFFER_WAITING_DAYS = 30;
 
 /**
  * The one thing to say about a deal on its card and in the list's Attention column: what needs
@@ -104,7 +108,7 @@ export function dealStatus(d: ListDeal, now = Date.now()): DealStatus | null {
   const days = (since: Date) => Math.floor((now - since.getTime()) / 86_400_000);
   if (d.stage === "OFFERS_RECEIVED" && d.lenders.offers > 0) {
     const waiting = days(lastTouch(d));
-    if (waiting >= OFFER_WAITING_DAYS)
+    if (waiting >= (d.defaulted ? DEFAULT_OFFER_WAITING_DAYS : OFFER_WAITING_DAYS))
       return {
         rank: 60,
         tone: "good",
@@ -201,6 +205,8 @@ export interface ListQuery {
   grade: string | null;
   /** A band of the requested amount. */
   amount: AmountBand | null;
+  /** Businesses in default with a funder: only those, or all but those. */
+  inDefault: "only" | "hide" | null;
   /** Show the deals made to try the CRM out as well. */
   test: boolean;
   sort: Sort;
@@ -228,6 +234,7 @@ export function parseListQuery(p: Record<string, string | undefined>): ListQuery
     offer: p.offer === "1",
     grade: /^[ABCD]$/.test(p.grade ?? "") ? p.grade! : null,
     amount: p.amount && p.amount in AMOUNT_BANDS ? (p.amount as AmountBand) : null,
+    inDefault: p.default === "only" || p.default === "hide" ? p.default : null,
     test: p.test === "1",
     sort,
     dir: p.dir === "asc" || p.dir === "desc" ? p.dir : defaultDir,
@@ -245,6 +252,8 @@ export function filterDeals<T extends ListDeal>(deals: T[], q: ListQuery): T[] {
     if (q.attention && (dealStatus(d)?.rank ?? 0) === 0) return false;
     if (q.offer && d.lenders.offers === 0) return false;
     if (q.grade && d.paperGrade !== q.grade) return false;
+    if (q.inDefault === "only" && !d.defaulted) return false;
+    if (q.inDefault === "hide" && d.defaulted) return false;
     if (q.amount) {
       const band = AMOUNT_BANDS[q.amount];
       if (d.requestedAmount === null) return false;

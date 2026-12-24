@@ -305,6 +305,24 @@ describe("quiet deals", () => {
   const now = new Date("2026-12-05T12:00:00Z");
   const ago = (d: number) => new Date(now.getTime() - d * day);
 
+  it("lets a business in default sit for 30 days before it counts as quiet", () => {
+    const still = (d: number, defaulted: boolean) =>
+      quietDays(
+        {
+          stage: "SUBMITTED",
+          stageChangedAt: ago(d),
+          lastActivityAt: null,
+          lastSentAt: null,
+          defaulted,
+        },
+        now,
+      );
+    expect(still(9, false)).toBe(9);
+    expect(still(9, true)).toBeNull();
+    expect(still(29, true)).toBeNull();
+    expect(still(30, true)).toBe(30);
+  });
+
   it("counts the days since the last thing that happened, only on shopped deals", () => {
     expect(
       quietDays(

@@ -220,6 +220,11 @@ model Merchant {
   processorName String?
   /// Merchant asked not to get automated emails (stip chases, reminders).
   emailOptOut   Boolean     @default(false)
+  /// The business defaulted on an advance with a funder: marked on every deal of it, and
+  /// chased less often. Null = not in default.
+  defaultedAt   DateTime?
+  /// With whom, how much, since when: what the rep wrote when marking it.
+  defaultNote   String?
 
   owners    Owner[]
   leads     Lead[]

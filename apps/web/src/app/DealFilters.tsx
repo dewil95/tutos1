@@ -7,6 +7,8 @@ export interface DealFilterValues {
   rep: string;
   grade: string;
   amount: string;
+  /** "only", "hide" or "": businesses in default with a funder. */
+  inDefault: string;
   quiet: boolean;
   offer: boolean;
   attention: boolean;
@@ -34,7 +36,13 @@ export function DealFilters({
   const submit = () => form.current?.requestSubmit();
   const v = values;
   const active =
-    v.q !== "" || v.rep !== "" || v.grade !== "" || v.amount !== "" || v.quiet || v.offer;
+    v.q !== "" ||
+    v.rep !== "" ||
+    v.grade !== "" ||
+    v.amount !== "" ||
+    v.inDefault !== "" ||
+    v.quiet ||
+    v.offer;
   const toggle = (name: string, on: boolean, label: string) => (
     <label className={`pill-filter ${on ? "on" : ""}`}>
       <input type="checkbox" name={name} value="1" defaultChecked={on} onChange={submit} />
@@ -100,6 +108,17 @@ export function DealFilters({
             {a.label}
           </option>
         ))}
+      </select>
+      <select
+        name="default"
+        defaultValue={v.inDefault}
+        aria-label="In default with a funder"
+        onChange={submit}
+        className={`pill-filter ${v.inDefault ? "on" : ""}`}
+      >
+        <option value="">Default</option>
+        <option value="only">Default only</option>
+        <option value="hide">Hide default</option>
       </select>
       {toggle("offer", v.offer, "Has offer")}
       {toggle("quiet", v.quiet, "Quiet")}
