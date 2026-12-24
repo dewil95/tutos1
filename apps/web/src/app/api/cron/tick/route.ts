@@ -3,6 +3,7 @@ import { appUrl, tickBudgetMs } from "@/server/env";
 import { enqueueJob, getPrisma } from "@mca/db";
 import { alertJobFailures } from "@/server/jobs/alerts";
 import { backfillEinHashes } from "@/server/merchants";
+import { expireOffers } from "@/server/offerExpiry";
 import { markQuietDeals } from "@/server/quiet";
 import { pushTelegramUpdates } from "@/server/telegram";
 import { runDueJobs } from "@/server/jobs/runner";
@@ -71,6 +72,12 @@ async function tick(req: Request) {
       return { emailed: [] as string[] };
     },
   );
+  // Offers past the lender's date (or 30 days old) are marked expired; the record stays.
+  for (const t of tenants) {
+    await expireOffers(prisma, t.id).catch((err: unknown) =>
+      console.error(`[offers] ${err instanceof Error ? err.message : String(err)}`),
+    );
+  }
   // Deals nothing has moved on for a week get a "quiet" event (board, deal page, Telegram).
   for (const t of tenants) {
     await markQuietDeals(prisma, t.id).catch((err: unknown) =>

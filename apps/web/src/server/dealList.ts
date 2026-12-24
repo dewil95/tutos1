@@ -117,6 +117,13 @@ export function dealStatus(d: ListDeal, now = Date.now()): DealStatus | null {
       };
   }
   if (d.unread) return { rank: 50, tone: "bad", label: "Application not read · open to retry" };
+  if (d.stage === "OFFERS_RECEIVED" && d.lenders.offers === 0 && (d.lenders.expired ?? 0) > 0)
+    return {
+      rank: 30,
+      tone: "warn",
+      label: `Offer${d.lenders.expired === 1 ? "" : "s"} expired · bring back or close`,
+      title: "Every offer on this deal has run out",
+    };
   if (d.whatsapp === "HANDOFF") return { rank: 45, tone: "warn", label: WHATSAPP_LABEL.HANDOFF! };
   if (d.quietDays)
     return {
@@ -142,6 +149,8 @@ export interface LenderSummary {
   replied: number;
   offers: number;
   declined: number;
+  /** Offers whose time ran out: the lender said yes once, and is not a decline. */
+  expired: number;
 }
 
 /** Where the lenders stand on a deal, from its submissions' statuses. */
@@ -151,7 +160,8 @@ export function lenderSummary(statuses: SubmissionStatus[]): LenderSummary {
     sent: live.length,
     replied: live.filter((s) => s !== "SENT").length,
     offers: live.filter((s) => s === "APPROVED").length,
-    declined: live.filter((s) => s === "DECLINED" || s === "EXPIRED").length,
+    declined: live.filter((s) => s === "DECLINED").length,
+    expired: live.filter((s) => s === "EXPIRED").length,
   };
 }
 

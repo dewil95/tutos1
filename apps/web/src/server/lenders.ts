@@ -169,7 +169,8 @@ export async function lenderHistory(
       const requested = r.deal.requestedAmount ? Number(r.deal.requestedAmount) : null;
       return {
         funderId: r.funderId,
-        status: r.status,
+        // An offer that ran out is still a yes in the lender's record.
+        status: r.status === "EXPIRED" ? "APPROVED" : r.status,
         sentAt: r.sentAt,
         declineKinds: r.status === "DECLINED" ? kinds(r.declineReason) : [],
         ...deal,

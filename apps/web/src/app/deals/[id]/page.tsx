@@ -17,6 +17,7 @@ import {
   ago,
   declineLine,
   declineSummary,
+  isExpiredOffer,
   isSettledNo,
   lenderAddresses,
   lenderGroup,
@@ -27,7 +28,8 @@ import type { OfferOption } from "@mca/ai";
 import { newSince, UPDATABLE, UPDATE_BY_DEFAULT } from "@/server/submissionUpdates";
 import { nextStep } from "@/server/nextStep";
 import { latestOffer, latestReply, loggedActivityIds, repliesFor } from "@/server/replies";
-import { portalLinkFrom } from "@/server/telegram";
+import { formatOfferTerms, portalLinkFrom } from "@/server/telegram";
+import { offerExpiresAt } from "@/server/offerExpiry";
 import { positionsToText } from "@/server/submissions";
 import { pendingUploadSignature, reviewSnapshot } from "@/server/webApplication";
 import {
@@ -53,6 +55,7 @@ import {
   assignRep,
   clearDefault,
   closeDeal,
+  keepOffer,
   markDefault,
   mergeIntoDeal,
   confirmClawback,
@@ -377,7 +380,8 @@ export default async function DealPage({
   // The lender list as a scoreboard: offers first, then what is open; declines folded below.
   const ordered = [...thisDealSubs].sort((a, b) => lenderGroup(a.status) - lenderGroup(b.status));
   const openSubs = ordered.filter((s) => !isSettledNo(s.status));
-  const declinedSubs = ordered.filter((s) => isSettledNo(s.status));
+  const declinedSubs = ordered.filter((s) => isSettledNo(s.status) && !isExpiredOffer(s.status));
+  const expiredSubs = ordered.filter((s) => isExpiredOffer(s.status));
   const declinedFor = declineSummary(declinedSubs.map((s) => s.declineReason));
   const offerSubs = openSubs.filter((s) => s.status === "APPROVED");
   const stipFiles = allDocuments
@@ -509,7 +513,32 @@ export default async function DealPage({
               ) : null}
             </div>
           ))}
-          {no ? (
+          {isExpiredOffer(s.status) ? (
+            <div>
+              {offer ? (
+                <>
+                  Offered {day(offer.a.occurredAt)}, ran out{" "}
+                  {day(offerExpiresAt(offer.a.occurredAt, offer.a.body).at)}
+                  {offer.r.offers.map((o, i) => (
+                    <div key={i} className="num">
+                      {formatOfferTerms(o)}
+                    </div>
+                  ))}
+                </>
+              ) : (
+                "The offer ran out; its terms were not read (see the email in the timeline)."
+              )}
+              <form action={keepOffer.bind(null, id)} className="inline">
+                <input type="hidden" name="submissionId" value={s.id} />
+                <button
+                  type="submit"
+                  title="The lender confirmed the offer still stands: live again for 30 days"
+                >
+                  Still valid
+                </button>
+              </form>
+            </div>
+          ) : no ? (
             <div className={why.read ? undefined : "faint"}>
               {why.text}
               {why.read ? null : (
@@ -523,7 +552,7 @@ export default async function DealPage({
           {reply ? (
             <>
               {no ? null : <div>{reply.r.summary}</div>}
-              {reply.r.offerInImage ? (
+              {reply.r.offerInImage && !no ? (
                 <div className="warn">
                   Offer received: the terms are in the lender&apos;s portal.{" "}
                   {portalLinkFrom(reply.a.body) ? (
@@ -841,6 +870,21 @@ export default async function DealPage({
                     <div className="tablewrap">
                       <table className="grid lender-board">
                         <tbody>{declinedSubs.map(lenderRow)}</tbody>
+                      </table>
+                    </div>
+                  </details>
+                ) : null}
+                {expiredSubs.length ? (
+                  <details className="declined-group">
+                    <summary>
+                      <span className="st wait">Expired offers {expiredSubs.length}</span>
+                      <span className="small muted">
+                        the lender said yes; the offer ran out (its own date, or 30 days)
+                      </span>
+                    </summary>
+                    <div className="tablewrap">
+                      <table className="grid lender-board">
+                        <tbody>{expiredSubs.map(lenderRow)}</tbody>
                       </table>
                     </div>
                   </details>
@@ -1305,6 +1349,12 @@ export default async function DealPage({
                   <dt>Offers</dt>
                   <dd>{offerSubs.length}</dd>
                 </div>
+                {expiredSubs.length ? (
+                  <div>
+                    <dt>Expired offers</dt>
+                    <dd>{expiredSubs.length}</dd>
+                  </div>
+                ) : null}
                 <div>
                   <dt>Declined</dt>
                   <dd>{declinedSubs.length}</dd>

@@ -252,7 +252,8 @@ export async function loadPlaybook(prisma: PrismaClient, tenantId: string) {
     funderId: r.funderId,
     funderName: r.funder.name,
     dealId: r.dealId,
-    status: r.status,
+    // An offer that ran out is still a yes in the lender's record.
+    status: r.status === "EXPIRED" ? "APPROVED" : r.status,
     declineReason: r.declineReason,
     sentAt: r.sentAt,
     log: Array.isArray(r.rawStatusLog) ? (r.rawStatusLog as PlaybookSubmission["log"]) : [],

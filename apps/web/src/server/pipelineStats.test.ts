@@ -24,10 +24,10 @@ const deal = (over: Partial<ListDeal> & { id: string; soldAmount?: number | null
   linkSent: false,
   whatsapp: null,
   quietDays: null,
-  lenders: { sent: 0, replied: 0, offers: 0, declined: 0 },
+  lenders: { sent: 0, replied: 0, offers: 0, declined: 0, expired: 0 },
   ...over,
 });
-const offers = { sent: 5, replied: 3, offers: 1, declined: 2 };
+const offers = { sent: 5, replied: 3, offers: 1, declined: 2, expired: 0 };
 const best = (amount: number) => ({ amount, factor: 1.4, term: null, at: ago(2) });
 
 describe("the figures above the deals list", () => {

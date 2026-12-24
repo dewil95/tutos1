@@ -33,12 +33,12 @@ const deal = (over: Partial<ListDeal> & { id: string }): ListDeal => ({
   linkSent: false,
   whatsapp: null,
   quietDays: null,
-  lenders: { sent: 0, replied: 0, offers: 0, declined: 0 },
+  lenders: { sent: 0, replied: 0, offers: 0, declined: 0, expired: 0 },
   ...over,
 });
 
 describe("a business in default with a funder", () => {
-  const offers = { sent: 3, replied: 2, offers: 1, declined: 1 };
+  const offers = { sent: 3, replied: 2, offers: 1, declined: 1, expired: 0 };
   it("is asked about after 30 days, not 3", () => {
     const waiting = (d: number, defaulted: boolean) =>
       dealStatus(
@@ -72,7 +72,7 @@ describe("deal list", () => {
   it("summarises where the lenders stand", () => {
     expect(
       lenderSummary(["SENT", "SENT", "DECLINED", "APPROVED", "DRAFT", "WITHDRAWN", "EXPIRED"]),
-    ).toEqual({ sent: 5, replied: 3, offers: 1, declined: 2 });
+    ).toEqual({ sent: 5, replied: 3, offers: 1, declined: 1, expired: 1 });
   });
 
   it("puts a signed, unsent file in Ready to shop and a sent one in Submitted", () => {
@@ -138,7 +138,7 @@ describe("deal list", () => {
   });
 
   it("says one thing about a deal, the most urgent first", () => {
-    const offers = { sent: 5, replied: 3, offers: 1, declined: 2 };
+    const offers = { sent: 5, replied: 3, offers: 1, declined: 2, expired: 0 };
     // An offer nobody has acted on for three days comes before a quiet deal.
     expect(
       dealStatus(
@@ -200,7 +200,7 @@ describe("deal list", () => {
   });
 
   it("puts the deal that has waited longest first among equally urgent ones", () => {
-    const offers = { sent: 3, replied: 2, offers: 1, declined: 1 };
+    const offers = { sent: 3, replied: 2, offers: 1, declined: 1, expired: 0 };
     const waiting = (id: string, days: number) =>
       deal({
         id,
@@ -230,7 +230,7 @@ describe("deal list", () => {
       deal({
         id: "big offer",
         requestedAmount: 250_000,
-        lenders: { sent: 4, replied: 2, offers: 1, declined: 1 },
+        lenders: { sent: 4, replied: 2, offers: 1, declined: 1, expired: 0 },
       }),
       deal({ id: "no amount", requestedAmount: null }),
     ];

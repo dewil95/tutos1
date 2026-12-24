@@ -43,7 +43,8 @@ export function pipelineStats(
     const files = sent.filter(
       (s) => s.sentAt && s.sentAt.getTime() >= from && s.sentAt.getTime() < to,
     );
-    const approved = files.filter((s) => s.status === "APPROVED").length;
+    // An offer that has since run out still counts: the lender said yes to the file.
+    const approved = files.filter((s) => s.status === "APPROVED" || s.status === "EXPIRED").length;
     return { sent: files.length, approved, rate: files.length ? approved / files.length : null };
   };
   const last30 = rate(now.getTime() - 30 * DAY, now.getTime() + DAY);
