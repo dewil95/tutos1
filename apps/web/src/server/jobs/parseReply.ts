@@ -9,7 +9,7 @@ import type { ClaimedJob, DealStage, Prisma, PrismaClient, SubmissionStatus } fr
 import { llmClient } from "../ai";
 import { tenantMailbox } from "../google";
 import { PermanentJobError } from "./errors";
-import { isPastedPicture } from "./inboxSync";
+import { isAnyPicture, isPastedPicture } from "./inboxSync";
 import { storeDealFile } from "../documents";
 import { loggedActivityIds } from "../replies";
 
@@ -135,22 +135,32 @@ async function replyAttachments(
   return out;
 }
 
+/** The reading says the terms are in a picture, and it found none of them. */
+export function pictureUnread(data: Pick<FunderReply, "offerInImage" | "offers">): boolean {
+  return data.offerInImage && data.offers.length === 0;
+}
+
 /**
  * Fetches the pictures pasted into an email that was read before pictures were kept, and files
  * them with the deal. Returns how many were saved; a message that is gone or in another
- * mailbox counts as none.
+ * mailbox counts as none. With `every`, small pictures and ones named like a logo are taken
+ * too, largest first (see isAnyPicture): for a reply whose reading said the offer is a picture.
  */
 async function fetchPastedPictures(
   prisma: PrismaClient,
   activity: { id: string; tenantId: string; externalId: string | null },
   deal: { id: string; merchantId: string },
+  every = false,
 ): Promise<number> {
   if (!activity.externalId) return 0;
   let saved = 0;
   try {
     const mailbox = await tenantMailbox(prisma, activity.tenantId);
     const message = await mailbox.gmail.getMessage(activity.externalId);
-    for (const p of (message.inlineImages ?? []).filter(isPastedPicture).slice(0, 3)) {
+    const pictures = every
+      ? (message.inlineImages ?? []).filter(isAnyPicture).sort((a, b) => b.sizeBytes - a.sizeBytes)
+      : (message.inlineImages ?? []).filter(isPastedPicture);
+    for (const p of pictures.slice(0, 3)) {
       const data = await mailbox.gmail.getAttachment(activity.externalId, p.attachmentId);
       await storeDealFile(prisma, mailbox, {
         tenantId: activity.tenantId,
@@ -211,7 +221,11 @@ export async function handleParseReply(prisma: PrismaClient, job: ClaimedJob): P
   if (activity.aiSummary && !reread) return; // already parsed
   const before = reread ? (activity.aiSummary as unknown as FunderReply | null) : null;
   // A second reading is only worth an AI call when a picture turned up.
-  if (reread && (await fetchPastedPictures(prisma, activity, sub.deal)) === 0) return;
+  if (
+    reread &&
+    (await fetchPastedPictures(prisma, activity, sub.deal, !!before && pictureUnread(before))) === 0
+  )
+    return;
 
   // Templated receipts, templated declines and marketing are read by rules, for free; only
   // emails that may carry terms or asks go to the model.
@@ -224,20 +238,37 @@ export async function handleParseReply(prisma: PrismaClient, job: ClaimedJob): P
         knownFunderName: sub.funder.name,
         merchantName: sub.deal.merchant?.dba ?? sub.deal.merchant?.legalName ?? null,
       });
-  const data =
-    byRules ??
-    (
-      await runFunderReplyParsing(llmClient(prisma), {
-        subject: activity.subject ?? "",
-        from: activity.fromAddress ?? "",
-        body: activity.body ?? "",
-        attachments: await replyAttachments(prisma, activity),
-        previousOffer: await previousOffer(prisma, sub.rawStatusLog, activity.occurredAt),
-        knownFunderName: sub.funder.name,
-        tenantId: activity.tenantId,
-        dealId: sub.dealId,
-      })
-    ).data;
+  let data = byRules;
+  if (!data) {
+    const earlier = await previousOffer(prisma, sub.rawStatusLog, activity.occurredAt);
+    const readWith = async (attachments: { fileName: string; data: Buffer }[]) =>
+      (
+        await runFunderReplyParsing(llmClient(prisma), {
+          subject: activity.subject ?? "",
+          from: activity.fromAddress ?? "",
+          body: activity.body ?? "",
+          attachments,
+          previousOffer: earlier,
+          knownFunderName: sub.funder.name,
+          tenantId: activity.tenantId,
+          dealId: sub.dealId,
+        })
+      ).data;
+    const files = await replyAttachments(prisma, activity);
+    data = await readWith(files);
+    // "The offer is in a picture", and no picture was kept with this email (too small, or named
+    // like a logo): take every picture in the message and read once more with them.
+    if (
+      !reread &&
+      !history &&
+      files.length === 0 &&
+      pictureUnread(data) &&
+      (await fetchPastedPictures(prisma, activity, sub.deal, true)) > 0
+    ) {
+      const pictures = await replyAttachments(prisma, activity);
+      if (pictures.length) data = await readWith(pictures);
+    }
+  }
 
   // Dates follow the email, so imported history keeps its real timeline (reply speed, clawback).
   const now = activity.occurredAt;

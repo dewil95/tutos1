@@ -313,6 +313,17 @@ export function isPastedPicture(a: { fileName: string; mimeType: string; sizeByt
   return a.sizeBytes >= 40 * 1024 && a.sizeBytes <= 6_000_000;
 }
 
+/**
+ * Any picture big enough to hold text. Used only after a reading said "the offer is in a
+ * picture" and no picture had been kept: a compact screenshot of an offer grid can be well
+ * under the size isPastedPicture asks for, and a lender's mail program may name it like a logo.
+ */
+export function isAnyPicture(a: { mimeType: string; sizeBytes: number }) {
+  return (
+    /^image\/(png|jpe?g)$/i.test(a.mimeType) && a.sizeBytes >= 4 * 1024 && a.sizeBytes <= 6_000_000
+  );
+}
+
 /** A deal the team emailed to lenders straight from Gmail: create it so it is tracked here too. */
 async function importOutbound(ctx: Ctx, m: InboundEmail, merchantName: string) {
   const { prisma, tenantId } = ctx;

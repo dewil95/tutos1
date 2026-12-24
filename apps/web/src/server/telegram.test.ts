@@ -3,8 +3,11 @@ import {
   appendOffer,
   formatOfferBlock,
   formatOfferTerms,
+  formatStipsBlock,
   formatTelegramEvent,
+  hasPastedPicture,
   portalLinkFrom,
+  stipList,
   telegramConfig,
   telegramEventFor,
 } from "./telegram";
@@ -157,6 +160,57 @@ describe("telegram updates", () => {
         summary: null,
       }),
     ).toContain("no link in the email");
+  });
+
+  it("says a pasted picture is a picture, not a portal", () => {
+    const body = "Hi team,\nHere is the approval\n[cid:9e00ec42-f1ab-4c1d]\nhttps://lender.test";
+    expect(hasPastedPicture(body)).toBe(true);
+    expect(hasPastedPicture("Offers ready: https://portal.lender.test/offers/1")).toBe(false);
+    const block = formatOfferBlock({
+      type: "funder_approved",
+      funder: "Picture Lender",
+      offerInImage: true,
+      portalUrl: "https://lender.test",
+      pastedPicture: true,
+      summary: "Approved",
+    });
+    expect(block).toBe(
+      "<b>Picture Lender</b>\n  • offer received: the terms are in a picture the CRM could not read (open the email)",
+    );
+    expect(block).not.toContain("portal");
+  });
+
+  it("puts a request for documents in the deal's message, one line per document", () => {
+    const header = '📎 <b>Stips</b> · <a href="x/deals/d1">Sample Diner</a>';
+    const asks = formatStipsBlock({
+      funder: "Sample Lender",
+      stips: ["Voided check", " Driver's  license ", "", "MTD <November>"],
+      summary: "Needs three documents",
+    });
+    expect(asks).toBe(
+      "<b>Sample Lender</b> · 📎 asks for documents\n  • Voided check\n  • Driver's license\n  • MTD &lt;November&gt;",
+    );
+    // The same message keeps growing: the offer that follows goes under the request.
+    const first = appendOffer(null, header, asks);
+    const offer = formatOfferBlock({
+      type: "funder_approved",
+      funder: "Other Lender",
+      offers: [option({ termDays: 80 })],
+      stips: ["Proof of ownership", "Landlord contact"],
+      summary: null,
+    });
+    expect(offer).toBe(
+      "<b>Other Lender</b>\n  • $15,000 · × 1.45 · 80 days\n  📎 needs: Proof of ownership; Landlord contact",
+    );
+    expect(appendOffer(first.body, header, offer)).toMatchObject({ fresh: false });
+    // No list read from the email: the summary stands in; a long list is cut.
+    expect(formatStipsBlock({ funder: null, stips: [], summary: "See the email" })).toBe(
+      "<b>Lender</b> · 📎 asks for documents\n  • See the email",
+    );
+    const many = stipList(Array.from({ length: 11 }, (_, i) => `Document ${i + 1}`));
+    expect(many).toHaveLength(9);
+    expect(many[8]).toBe("and 3 more");
+    expect(stipList(["x".repeat(200)])[0]).toHaveLength(90);
   });
 
   it("reads the config out of the tenant settings blob, tolerating absence", () => {
