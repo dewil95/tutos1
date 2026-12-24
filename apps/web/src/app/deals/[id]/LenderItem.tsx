@@ -1,4 +1,5 @@
 import { appetiteSummary, type LenderRow } from "@/server/lenders";
+import { earlierLine } from "@/server/bringBack";
 
 /** One lender in "Ship the file": the tick, the fit, what the sheet says, where the email goes. */
 export function LenderItem({
@@ -11,7 +12,7 @@ export function LenderItem({
   /** What this lender usually does with Ascend's files (offer, speed, decline reason). */
   insight?: string;
 }) {
-  const { funder: f, to, cc, problem, already, eligible, basis, score, reasons: all } = row;
+  const { funder: f, to, cc, problem, already, before, eligible, basis, score, reasons: all } = row;
   const appetite = appetiteSummary(f);
   const reasons = all.filter((r) => !appetite.includes(r));
   return (
@@ -44,7 +45,7 @@ export function LenderItem({
                 : `fit ${score}`}
           </span>
         ) : null}
-        {already ? <span className="small muted"> already submitted for this merchant</span> : null}
+        {already ? <span className="small muted"> already has this deal</span> : null}
         {problem ? <span className="small error"> {problem}</span> : null}
       </div>
       {appetite || (reasons.length && !already) ? (
@@ -57,6 +58,12 @@ export function LenderItem({
         </div>
       ) : null}
       {insight && !already ? <div className="lender-meta small insight">{insight}</div> : null}
+      {before.length && !already ? (
+        <div className={`lender-meta small before ${before[0]!.outcome}`}>
+          Last time: {earlierLine(before[0]!)}
+          {before.length > 1 ? ` · ${before.length} rounds` : ""}
+        </div>
+      ) : null}
       {!problem ? (
         <div
           className="addr"

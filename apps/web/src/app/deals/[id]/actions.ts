@@ -1,5 +1,6 @@
 "use server";
 
+import { bringBackDeal } from "@/server/bringBack";
 import { JOINABLE_STAGES, mergeDealInto } from "@/server/dealMerge";
 import { otherDealsOfBusiness } from "@/server/merchants";
 import { queueSubmissionUpdates } from "@/server/submissionUpdates";
@@ -548,6 +549,34 @@ export async function markDefault(dealId: string, form: FormData) {
 
 export async function clearDefault(dealId: string) {
   await setDefault(dealId, null, false);
+}
+
+/**
+ * Brings the business back as a new deal with this deal's application and statements, to shop
+ * it again from zero (new statements are added there). This deal keeps its lenders' answers.
+ */
+export async function bringBack(dealId: string) {
+  const user = await requireUser();
+  const prisma = getPrisma();
+  let target: string;
+  try {
+    const freshId = await bringBackDeal(prisma, {
+      dealId,
+      tenantId: user.tenantId,
+      actorId: user.id,
+    });
+    // The statements already read give the new deal its scrub at no AI cost.
+    const jobId = await queueScrubWhenReady(prisma, user.tenantId, freshId);
+    if (jobId)
+      after(() =>
+        runDueJobs(prisma, { budgetMs: inlineBudgetMs(), ids: [jobId] }).then(() => undefined),
+      );
+    revalidatePath("/");
+    target = back(freshId, { back: "1" });
+  } catch (err) {
+    target = back(dealId, { error: err instanceof Error ? err.message : String(err) });
+  }
+  redirect(target);
 }
 
 /**

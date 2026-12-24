@@ -1,4 +1,5 @@
 import { newWatermarkTag, planSubmissions, type PositionLine } from "@mca/connectors";
+import { blocksSend } from "./bringBack";
 import { asList, enqueueJob, type PrismaClient } from "@mca/db";
 
 /**
@@ -115,18 +116,24 @@ export async function queueSubmissions(prisma: PrismaClient, req: SendRequest): 
   const funders = await prisma.funder.findMany({
     where: { id: { in: req.funderIds }, tenantId: req.tenantId, isActive: true },
   });
-  // Backdoor/duplicate guard: a lender sees a merchant once, across all of the merchant's deals.
+  // Duplicate guard: a lender gets a business once per round, across the deals of the business
+  // still being shopped. A round that is over (closed or funded) does not block: the business
+  // was brought back to be shopped again.
   const previous = await prisma.submission.findMany({
     where: {
       funderId: { in: funders.map((f) => f.id) },
       deal: { merchantId: deal.merchantId },
       status: { notIn: ["WITHDRAWN"] },
     },
-    select: { funderId: true, status: true },
+    select: { funderId: true, status: true, dealId: true, deal: { select: { stage: true } } },
   });
   const skipped: SendPlan["skipped"] = [];
   const targets = funders.filter((f) => {
-    const dup = previous.find((p) => p.funderId === f.id);
+    const dup = previous.find(
+      (p) =>
+        p.funderId === f.id &&
+        blocksSend({ dealId: p.dealId, dealStage: p.deal.stage, status: p.status }, deal.id),
+    );
     if (dup)
       skipped.push({
         funderName: f.name,

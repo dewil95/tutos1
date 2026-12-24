@@ -1,4 +1,5 @@
 import { Fragment } from "react";
+import { roundsOf } from "@/server/bringBack";
 import { getPrisma, type DealStage } from "@mca/db";
 import { quietDays } from "@/server/quiet";
 import { requireUser } from "@/server/auth";
@@ -65,6 +66,7 @@ async function loadDeals(
       orderBy: { updatedAt: "desc" },
       take: 300,
     });
+    const rounds = await roundsOf(prisma, tenantId, rows);
     // The terms of each offer live in the lender's reply: read them for the approved files.
     const approved = rows.flatMap((d) => d.submissions.filter((s) => s.status === "APPROVED"));
     const replyIds = approved.flatMap((s) => loggedActivityIds(s.rawStatusLog));
@@ -129,6 +131,7 @@ async function loadDeals(
           defaulted: !!d.merchant.defaultedAt,
         }),
         defaulted: !!d.merchant.defaultedAt,
+        round: rounds.get(d.id) ?? 1,
         lenders: lenderSummary(d.submissions.map((s) => s.status)),
         unread:
           (d.merchant.dba ?? d.merchant.legalName) === READING_PLACEHOLDER &&
@@ -181,13 +184,22 @@ export default async function DealsPage({ searchParams }: { searchParams: Promis
   const tests = all.filter((d) => d.isTest).length;
   const deals = params.test === "1" ? all : all.filter((d) => !d.isTest);
   const open = deals.filter((d) => d.stage !== "FUNDED" && d.stage !== "RENEWAL_ELIGIBLE");
+  const backCount = open.filter((d) => (d.round ?? 1) > 1).length;
   const stats = pipelineStats(all, await sentFiles(user.tenantId));
   return (
     <>
       <header className="page-head">
         <div>
           <h1>Deals</h1>
-          <p>{open.length} open</p>
+          <p>
+            {open.length} open
+            {backCount ? (
+              <>
+                {" · "}
+                <a href={href(params, { back: "1" })}>{backCount} brought back</a>
+              </>
+            ) : null}
+          </p>
         </div>
         <span className="row">
           <span className="view-toggle" role="group" aria-label="View">
@@ -244,6 +256,7 @@ const NO_FILTERS = {
   rep: null,
   quiet: null,
   offer: null,
+  back: null,
   grade: null,
   amount: null,
   default: null,
@@ -255,6 +268,14 @@ const DefaultMark = () => (
     Default
   </span>
 );
+
+/** The mark on a business shopped before and brought back for another round. */
+const RoundMark = ({ round }: { round?: number }) =>
+  (round ?? 1) > 1 ? (
+    <span className="st wait default-mark" title="Shopped before and brought back">
+      Round {round}
+    </span>
+  ) : null;
 
 /** All deals, the signed-in rep's own, and the ones that need a person: on the list and the board. */
 function SavedViews({ params, userId }: { params: Params; userId: string }) {
@@ -375,8 +396,8 @@ function LenderBar({ l }: { l: ListDeal["lenders"] }) {
   return (
     <span className="lender-bar" title={title}>
       <span className="bar" aria-hidden="true">
-        {parts.map(([tone, n]) =>
-          n ? <i key={tone} className={tone} style={{ flexGrow: n }} /> : null,
+        {parts.map(([tone, n], i) =>
+          n ? <i key={i} className={tone} style={{ flexGrow: n }} /> : null,
         )}
       </span>
       <span className="num">{l.sent}</span>
@@ -424,6 +445,7 @@ async function List({
       grade: d.paperGrade,
       rep: d.ownerName,
       defaulted: !!d.defaulted,
+      round: d.round ?? 1,
       status: s ? { label: s.label, tone: s.tone } : null,
       offer: d.bestOffer
         ? [money(d.bestOffer.amount), d.bestOffer.factor, d.bestOffer.term]
@@ -493,6 +515,7 @@ async function List({
             inDefault: query.inDefault ?? "",
             quiet: query.quiet,
             offer: query.offer,
+            back: query.back,
             attention: query.attention,
           }}
           reps={reps}
@@ -543,6 +566,7 @@ async function List({
                       <td className="name">
                         <a href={`/deals/${d.id}`}>{d.merchantName}</a>
                         {d.defaulted ? <DefaultMark /> : null}
+                        <RoundMark round={d.round} />
                         {d.legalName !== d.merchantName ? (
                           <span className="small faint">{d.legalName}</span>
                         ) : null}
@@ -662,6 +686,7 @@ function Card({ d, column }: { d: ListDeal; column: string }) {
       )}
       <Status d={d} />
       {d.defaulted ? <DefaultMark /> : null}
+      <RoundMark round={d.round} />
       <span className="meta">
         <span>
           {d.paperGrade ? <span className="grade">{d.paperGrade}</span> : null} {d.ownerName ?? ""}

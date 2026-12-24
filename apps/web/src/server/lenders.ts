@@ -1,4 +1,5 @@
 import { declineCategoryFor } from "@mca/ai";
+import type { EarlierAnswer } from "./bringBack";
 import { buildRecipients } from "@mca/connectors";
 import { MIN_REQUESTED_AMOUNT } from "./applicationData";
 import { asList, type Funder, type FunderProgram, type PrismaClient, type Tenant } from "@mca/db";
@@ -187,6 +188,8 @@ export interface LenderRow {
   cc: string[];
   problem: string | null;
   already: boolean;
+  /** What this lender said in an earlier round of the business, newest first. */
+  before: EarlierAnswer[];
   eligible: boolean;
   /** "record": score is the chance of an offer in percent. "sheet": fit against the sheet. */
   basis: "record" | "sheet";
@@ -201,6 +204,7 @@ export function lenderRows(opts: {
   profile: DealProfile;
   history: Record<string, LenderHistory>;
   alreadySubmitted: Set<string>;
+  before?: Map<string, EarlierAnswer[]>;
 }): LenderRow[] {
   const ranked = rankFunders(opts.profile, programRules(opts.funders), opts.history);
   const best = new Map<string, (typeof ranked)[number]>();
@@ -224,6 +228,7 @@ export function lenderRows(opts: {
       cc,
       problem,
       already: opts.alreadySubmitted.has(f.id),
+      before: opts.before?.get(f.id) ?? [],
       eligible: r?.eligible ?? true,
       basis: r?.basis ?? "sheet",
       score: r?.score ?? 0,

@@ -11,6 +11,7 @@ export interface DealFilterValues {
   inDefault: string;
   quiet: boolean;
   offer: boolean;
+  back: boolean;
   attention: boolean;
 }
 
@@ -42,7 +43,8 @@ export function DealFilters({
     v.amount !== "" ||
     v.inDefault !== "" ||
     v.quiet ||
-    v.offer;
+    v.offer ||
+    v.back;
   const toggle = (name: string, on: boolean, label: string) => (
     <label className={`pill-filter ${on ? "on" : ""}`}>
       <input type="checkbox" name={name} value="1" defaultChecked={on} onChange={submit} />
@@ -121,6 +123,7 @@ export function DealFilters({
         <option value="hide">Hide default</option>
       </select>
       {toggle("offer", v.offer, "Has offer")}
+      {toggle("back", v.back, "Brought back")}
       {toggle("quiet", v.quiet, "Quiet")}
       {active ? (
         <a className="small muted" href={clearHref}>
