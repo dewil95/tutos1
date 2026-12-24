@@ -37,6 +37,37 @@ const deal = (over: Partial<ListDeal> & { id: string }): ListDeal => ({
   ...over,
 });
 
+describe("a business in default with a funder", () => {
+  const offers = { sent: 3, replied: 2, offers: 1, declined: 1 };
+  it("is asked about after 30 days, not 3", () => {
+    const waiting = (d: number, defaulted: boolean) =>
+      dealStatus(
+        deal({
+          id: "x",
+          stage: "OFFERS_RECEIVED",
+          stageChangedAt: ago(d),
+          lenders: offers,
+          defaulted,
+        }),
+        now.getTime(),
+      )?.label ?? null;
+    expect(waiting(5, false)).toBe("Offer unanswered 5d");
+    expect(waiting(5, true)).toBeNull();
+    expect(waiting(29, true)).toBeNull();
+    expect(waiting(31, true)).toBe("Offer unanswered 31d");
+  });
+
+  it("can be shown alone or left out, and stays on the list by default", () => {
+    const deals = [deal({ id: "a", defaulted: true }), deal({ id: "b" })];
+    const ids = (p: Record<string, string>) =>
+      filterDeals(deals, parseListQuery(p)).map((d) => d.id);
+    expect(ids({})).toEqual(["a", "b"]);
+    expect(ids({ default: "only" })).toEqual(["a"]);
+    expect(ids({ default: "hide" })).toEqual(["b"]);
+    expect(parseListQuery({ default: "bogus" }).inDefault).toBeNull();
+  });
+});
+
 describe("deal list", () => {
   it("summarises where the lenders stand", () => {
     expect(
@@ -61,6 +92,7 @@ describe("deal list", () => {
       offer: false,
       grade: null,
       amount: null,
+      inDefault: null,
       test: false,
       sort: "attention",
       dir: "desc",

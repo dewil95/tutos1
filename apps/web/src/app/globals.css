@@ -2555,3 +2555,14 @@ a.pill-filter {
   align-items: center;
   text-decoration: none;
 }
+
+/* The mark on a business in default with a funder: beside the name, on rows, cards and the deal title. */
+.default-mark {
+  margin-left: 8px;
+  vertical-align: middle;
+}
+.card .default-mark,
+.drawer .default-mark {
+  margin-left: 0;
+  align-self: flex-start;
+}

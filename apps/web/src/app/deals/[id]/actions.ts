@@ -503,6 +503,53 @@ export async function assignRep(dealId: string, form: FormData) {
   redirect(back(dealId, {}));
 }
 
+/**
+ * Marks the business as in default with a funder (or clears the mark). The mark is on the
+ * business, so every deal of it shows it; the deal stays open and workable.
+ */
+async function setDefault(dealId: string, note: string | null, on: boolean) {
+  const user = await requireUser();
+  const prisma = getPrisma();
+  const deal = await prisma.deal.findFirst({
+    where: { id: dealId, tenantId: user.tenantId },
+    select: { merchantId: true, merchant: { select: { defaultedAt: true } } },
+  });
+  if (!deal) redirect("/");
+  if (on !== !!deal.merchant.defaultedAt) {
+    await prisma.$transaction([
+      prisma.merchant.update({
+        where: { id: deal.merchantId },
+        data: on
+          ? { defaultedAt: new Date(), defaultNote: note }
+          : { defaultedAt: null, defaultNote: null },
+      }),
+      prisma.dealEvent.create({
+        data: {
+          dealId,
+          type: on ? "default_marked" : "default_cleared",
+          actorType: "user",
+          actorId: user.id,
+          payload: note ? { note } : {},
+        },
+      }),
+    ]);
+  }
+  revalidatePath("/");
+  redirect(back(dealId, {}));
+}
+
+export async function markDefault(dealId: string, form: FormData) {
+  const note =
+    String(form.get("note") ?? "")
+      .trim()
+      .slice(0, 300) || null;
+  await setDefault(dealId, note, true);
+}
+
+export async function clearDefault(dealId: string) {
+  await setDefault(dealId, null, false);
+}
+
 /** Puts a closed deal back where it was. */
 export async function reopenDeal(dealId: string) {
   const user = await requireUser();

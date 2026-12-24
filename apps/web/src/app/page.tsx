@@ -42,7 +42,7 @@ async function loadDeals(
     const rows = await prisma.deal.findMany({
       where: { tenantId, stage: { in: stages } },
       include: {
-        merchant: { select: { legalName: true, dba: true } },
+        merchant: { select: { legalName: true, dba: true, defaultedAt: true } },
         owner: { select: { name: true } },
         whatsapp: { select: { status: true } },
         signatures: { select: { id: true }, take: 1 },
@@ -126,7 +126,9 @@ async function loadDeals(
           stageChangedAt: d.stageChangedAt,
           lastActivityAt: d.activities[0]?.occurredAt ?? null,
           lastSentAt: d.submissions[0]?.sentAt ?? null,
+          defaulted: !!d.merchant.defaultedAt,
         }),
+        defaulted: !!d.merchant.defaultedAt,
         lenders: lenderSummary(d.submissions.map((s) => s.status)),
         unread:
           (d.merchant.dba ?? d.merchant.legalName) === READING_PLACEHOLDER &&
@@ -237,7 +239,22 @@ export default async function DealsPage({ searchParams }: { searchParams: Promis
   );
 }
 
-const NO_FILTERS = { q: null, rep: null, quiet: null, offer: null, grade: null, amount: null };
+const NO_FILTERS = {
+  q: null,
+  rep: null,
+  quiet: null,
+  offer: null,
+  grade: null,
+  amount: null,
+  default: null,
+};
+
+/** The mark on a business that defaulted on an advance with a funder. */
+const DefaultMark = () => (
+  <span className="st bad default-mark" title="In default with a funder: chased every 30 days">
+    Default
+  </span>
+);
 
 /** All deals, the signed-in rep's own, and the ones that need a person: on the list and the board. */
 function SavedViews({ params, userId }: { params: Params; userId: string }) {
@@ -405,6 +422,7 @@ async function List({
       requested: d.requestedAmount ? money(d.requestedAmount) : "tbd",
       grade: d.paperGrade,
       rep: d.ownerName,
+      defaulted: !!d.defaulted,
       status: s ? { label: s.label, tone: s.tone } : null,
       offer: d.bestOffer
         ? [money(d.bestOffer.amount), d.bestOffer.factor, d.bestOffer.term]
@@ -470,6 +488,7 @@ async function List({
             rep: query.rep ?? "",
             grade: query.grade ?? "",
             amount: query.amount ?? "",
+            inDefault: query.inDefault ?? "",
             quiet: query.quiet,
             offer: query.offer,
             attention: query.attention,
@@ -521,6 +540,7 @@ async function List({
                       </td>
                       <td className="name">
                         <a href={`/deals/${d.id}`}>{d.merchantName}</a>
+                        {d.defaulted ? <DefaultMark /> : null}
                         {d.legalName !== d.merchantName ? (
                           <span className="small faint">{d.legalName}</span>
                         ) : null}
@@ -639,6 +659,7 @@ function Card({ d, column }: { d: ListDeal; column: string }) {
         </span>
       )}
       <Status d={d} />
+      {d.defaulted ? <DefaultMark /> : null}
       <span className="meta">
         <span>
           {d.paperGrade ? <span className="grade">{d.paperGrade}</span> : null} {d.ownerName ?? ""}
