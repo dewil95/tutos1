@@ -3,6 +3,7 @@ import { appUrl, tickBudgetMs } from "@/server/env";
 import { enqueueJob, getPrisma } from "@mca/db";
 import { alertJobFailures } from "@/server/jobs/alerts";
 import { backfillEinHashes } from "@/server/merchants";
+import { markRenewals } from "@/server/fundedProgress";
 import { expireOffers } from "@/server/offerExpiry";
 import { markQuietDeals } from "@/server/quiet";
 import { pushTelegramUpdates } from "@/server/telegram";
@@ -76,6 +77,12 @@ async function tick(req: Request) {
   for (const t of tenants) {
     await expireOffers(prisma, t.id).catch((err: unknown) =>
       console.error(`[offers] ${err instanceof Error ? err.message : String(err)}`),
+    );
+  }
+  // Funded deals passing 40, 50, 60, 70 and 100% paid (an estimate) get a renewal line.
+  for (const t of tenants) {
+    await markRenewals(prisma, t.id).catch((err: unknown) =>
+      console.error(`[renewals] ${err instanceof Error ? err.message : String(err)}`),
     );
   }
   // Deals nothing has moved on for a week get a "quiet" event (board, deal page, Telegram).

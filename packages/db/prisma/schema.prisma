@@ -310,6 +310,14 @@ model Deal {
   soldAmount           Decimal?
   soldFactor           Decimal?
   soldTermDays         Int?
+  /// The funding itself, typed by the team: when, how much, the payback and the payments
+  /// (DAILY | WEEKLY | BIWEEKLY | MONTHLY). What is missing is estimated from the offer.
+  fundedAt             DateTime?
+  fundedAmount         Decimal?
+  fundedPayback        Decimal?
+  fundedPayment        Decimal?
+  fundedFrequency      String?
+  fundedLender         String?
   /// "funder: $balance" lines shown in the submission email (PositionLine[])
   submissionPositions  Json      @default("[]")
   submissionNote       String?

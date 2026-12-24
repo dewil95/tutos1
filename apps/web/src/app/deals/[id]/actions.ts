@@ -1,6 +1,7 @@
 "use server";
 
 import { bringBackDeal } from "@/server/bringBack";
+import { FREQUENCIES } from "@/server/fundedProgress";
 import { JOINABLE_STAGES, mergeDealInto } from "@/server/dealMerge";
 import { otherDealsOfBusiness } from "@/server/merchants";
 import { queueSubmissionUpdates } from "@/server/submissionUpdates";
@@ -549,6 +550,79 @@ export async function markDefault(dealId: string, form: FormData) {
 
 export async function clearDefault(dealId: string) {
   await setDefault(dealId, null, false);
+}
+
+/**
+ * Saves the terms a deal was funded on (the estimate of how much is paid works from them).
+ * With "mark", a deal still in offers or contracts moves to Funded.
+ */
+export async function saveFunding(dealId: string, form: FormData) {
+  const user = await requireUser();
+  const prisma = getPrisma();
+  let target: string;
+  try {
+    const deal = await prisma.deal.findFirst({ where: { id: dealId, tenantId: user.tenantId } });
+    if (!deal) throw new Error("Deal not found.");
+    const text = (name: string) => String(form.get(name) ?? "").trim();
+    const amountOf = (name: string, label: string) => {
+      const raw = text(name).replace(/[$,\s]/g, "");
+      if (!raw) return null;
+      const n = Number(raw);
+      if (!Number.isFinite(n) || n <= 0) throw new Error(`${label} is not an amount.`);
+      return n;
+    };
+    const day = /^(\d{4})-(\d{2})-(\d{2})$/.exec(text("fundedAt"));
+    if (!day) throw new Error("Give the date the deal was funded.");
+    // Midday on the US east coast, so the date reads the same there.
+    const fundedAt = new Date(Date.UTC(Number(day[1]), Number(day[2]) - 1, Number(day[3]), 17));
+    if (fundedAt.getTime() > Date.now() + 86_400_000)
+      throw new Error("The funded date is in the future.");
+    const amount = amountOf("amount", "Amount funded");
+    const payback = amountOf("payback", "Payback");
+    const payment = amountOf("payment", "Payment");
+    if (amount !== null && payback !== null && payback < amount)
+      throw new Error("The payback is smaller than the amount funded.");
+    if (payment !== null && payback !== null && payment > payback)
+      throw new Error("The payment is larger than the payback.");
+    const frequency = FREQUENCIES.find((f) => f === text("frequency")) ?? null;
+    const lender = text("lender").slice(0, 200) || null;
+    const stage = form.get("mark") === "1" ? forwardStage(deal.stage, "FUNDED") : null;
+    await prisma.$transaction([
+      prisma.deal.update({
+        where: { id: dealId },
+        data: {
+          fundedAt,
+          fundedAmount: amount,
+          fundedPayback: payback,
+          fundedPayment: payment,
+          fundedFrequency: frequency,
+          fundedLender: lender,
+          ...(stage ? { stage, stageChangedAt: new Date() } : {}),
+        },
+      }),
+      prisma.dealEvent.create({
+        data: {
+          dealId,
+          type: stage ? "deal_marked_funded" : "funded_terms_saved",
+          actorType: "user",
+          actorId: user.id,
+          payload: {
+            ...(lender ? { funder: lender } : {}),
+            fundedAt: fundedAt.toISOString(),
+            amount,
+            payback,
+            payment,
+            frequency,
+          },
+        },
+      }),
+    ]);
+    revalidatePath("/");
+    target = back(dealId, { funded: "1" });
+  } catch (err) {
+    target = back(dealId, { error: err instanceof Error ? err.message : String(err) });
+  }
+  redirect(target);
 }
 
 /**

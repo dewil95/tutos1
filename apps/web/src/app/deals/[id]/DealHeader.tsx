@@ -33,6 +33,8 @@ export interface DealHeaderProps {
   round: { number: number; previousId: string | null; nextId: string | null };
   /** Starts the next round as a new deal; null when this deal cannot be brought back. */
   bringBack: (() => Promise<void>) | null;
+  /** The deal is funded: its next round is the renewal, and it stays funded. */
+  funded: boolean;
 }
 
 const money = (n: number) => `$${Math.round(n).toLocaleString("en-US")}`;
@@ -97,7 +99,7 @@ export function DealHeader(p: DealHeaderProps) {
             </a>
           ) : null}
         </div>
-        {p.round.nextId ? (
+        {p.round.nextId && !p.funded ? (
           <p className="notice">
             This business was brought back: <a href={`/deals/${p.round.nextId}`}>the new round</a>{" "}
             has its files. This deal keeps what each lender answered.
@@ -133,7 +135,19 @@ export function DealHeader(p: DealHeaderProps) {
             <a href={`/deals/${p.round.previousId}?tab=lenders`}>the round before</a>
           </p>
         ) : null}
-        {p.bringBack ? (
+        {p.bringBack && p.funded ? (
+          <details className="close-deal">
+            <summary className="small muted">Start the renewal…</summary>
+            <form action={p.bringBack} className="row">
+              <button type="submit">Start the renewal as a new deal</button>
+              <span className="small muted">
+                Starts a new deal for this business, marked as a renewal, with its application and
+                statements. Add the new statements there and shop it: every lender can be sent, with
+                what it said last time next to its name. This deal stays funded.
+              </span>
+            </form>
+          </details>
+        ) : p.bringBack ? (
           <details className="close-deal">
             <summary className="small muted">Bring back with new statements…</summary>
             <form action={p.bringBack} className="row">
