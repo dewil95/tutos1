@@ -1,4 +1,5 @@
 import { Fragment } from "react";
+import { fundedProgress, fundedTerms, savedFunding } from "@/server/fundedProgress";
 import { roundsOf } from "@/server/bringBack";
 import { getPrisma, type DealStage } from "@mca/db";
 import { quietDays } from "@/server/quiet";
@@ -58,7 +59,12 @@ async function loadDeals(
         },
         submissions: {
           where: { status: { notIn: ["DRAFT", "WITHDRAWN"] } },
-          select: { status: true, sentAt: true, rawStatusLog: true },
+          select: {
+            status: true,
+            sentAt: true,
+            rawStatusLog: true,
+            funder: { select: { name: true } },
+          },
           orderBy: { sentAt: "desc" },
         },
         activities: { select: { occurredAt: true }, orderBy: { occurredAt: "desc" }, take: 1 },
@@ -97,6 +103,30 @@ async function loadDeals(
       }
       return best;
     };
+    // Funded deals: an estimate of how much is paid, from the typed terms or the lender's offer.
+    const fundedOf = (d: (typeof rows)[number]) => {
+      if (d.stage !== "FUNDED" && d.stage !== "RENEWAL_ELIGIBLE") return null;
+      const progress = fundedProgress(
+        fundedTerms(
+          savedFunding(d),
+          {
+            amount: d.soldAmount ? Number(d.soldAmount) : null,
+            factor: d.soldFactor ? Number(d.soldFactor) : null,
+            termDays: d.soldTermDays,
+          },
+          d.stageChangedAt,
+          d.submissions.map((s) => ({ ...s, funderName: s.funder.name })),
+          replies,
+        ),
+      );
+      return progress
+        ? {
+            pct: progress.pct,
+            mark: progress.mark,
+            renewalStarted: rows.some((r) => r.parentDealId === d.id && r.isRenewal),
+          }
+        : null;
+    };
     return {
       deals: rows.map((d) => ({
         id: d.id,
@@ -132,6 +162,7 @@ async function loadDeals(
         }),
         defaulted: !!d.merchant.defaultedAt,
         round: rounds.get(d.id) ?? 1,
+        funded: fundedOf(d),
         lenders: lenderSummary(d.submissions.map((s) => s.status)),
         unread:
           (d.merchant.dba ?? d.merchant.legalName) === READING_PLACEHOLDER &&

@@ -11,6 +11,8 @@ import { defaultPackage } from "@/server/documents";
 import { SizedFileInput } from "@/app/SizedFileInput";
 import { emailDryRun } from "@/server/env";
 import { otherDealsOfBusiness } from "@/server/merchants";
+import { fundedProgress, fundedTerms, savedFunding } from "@/server/fundedProgress";
+import { FundedPanel } from "./FundedPanel";
 import {
   blocksSend,
   earlierAnswers,
@@ -64,6 +66,7 @@ import {
   clearDefault,
   bringBack,
   closeDeal,
+  saveFunding,
   keepOffer,
   markDefault,
   mergeIntoDeal,
@@ -284,6 +287,23 @@ export default async function DealPage({
       ]
     : activities;
   const positions = (deal.submissionPositions ?? []) as unknown as PositionLine[];
+  // A funded deal: the terms it is paid back on, typed or worked out from the lender's emails.
+  const isFunded = deal.stage === "FUNDED" || deal.stage === "RENEWAL_ELIGIBLE";
+  const approvedSubs = thisDealSubs.filter((s) => s.status === "APPROVED");
+  const canMarkFunded =
+    approvedSubs.length > 0 &&
+    ["OFFERS_RECEIVED", "OFFER_ACCEPTED", "STIPS", "CONTRACT_OUT"].includes(deal.stage);
+  const funding = fundedTerms(
+    savedFunding(deal),
+    {
+      amount: deal.soldAmount ? Number(deal.soldAmount) : null,
+      factor: deal.soldFactor ? Number(deal.soldFactor) : null,
+      termDays: deal.soldTermDays,
+    },
+    isFunded ? deal.stageChangedAt : new Date(),
+    approvedSubs.map((s) => ({ ...s, funderName: s.funder.name })),
+    replies,
+  );
 
   const metrics = analysis?.metrics as unknown as BankMetrics | undefined;
   // A statement the AI could not read is reported as such, never left "reading" forever.
@@ -692,6 +712,7 @@ export default async function DealPage({
         clearDefault={clearDefault.bind(null, id)}
         close={closeDeal.bind(null, id)}
         reopen={reopenDeal.bind(null, id)}
+        funded={isFunded}
         round={{
           number: rounds.length + 1,
           previousId: links.previous ?? rounds[0]?.dealId ?? null,
@@ -699,8 +720,6 @@ export default async function DealPage({
         }}
         bringBack={
           thisDealSubs.some((s) => s.status !== "DRAFT" && s.status !== "WITHDRAWN") &&
-          deal.stage !== "FUNDED" &&
-          deal.stage !== "RENEWAL_ELIGIBLE" &&
           !links.next &&
           !otherDeals.some((d) => d.merchantId === deal.merchantId && !ROUND_OVER.includes(d.stage))
             ? bringBack.bind(null, id)
@@ -721,6 +740,17 @@ export default async function DealPage({
           ) : null}
         </section>
       ) : null}
+      {isFunded || canMarkFunded ? (
+        <FundedPanel
+          funded={isFunded}
+          terms={funding}
+          progress={isFunded ? fundedProgress(funding) : null}
+          lenders={approvedSubs.map((s) => s.funder.name)}
+          renewalId={isFunded ? links.next : null}
+          save={saveFunding.bind(null, id)}
+        />
+      ) : null}
+      {flash.funded ? <p className="notice ok">Funded terms saved.</p> : null}
       {flash.error ? <p className="notice error">{flash.error}</p> : null}
       {flash.queued ? (
         <p className="notice ok">

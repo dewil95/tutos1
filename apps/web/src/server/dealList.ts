@@ -64,6 +64,9 @@ export interface ListDeal {
   defaulted?: boolean;
   /** 2 or more: the business was shopped before on an older deal and brought back. */
   round?: number;
+  /** A funded deal: the estimated percent paid, the renewal mark reached, and whether the
+   * renewal deal was started. */
+  funded?: { pct: number; mark: number | null; renewalStarted: boolean } | null;
 }
 
 export interface BestOffer {
@@ -134,6 +137,19 @@ export function dealStatus(d: ListDeal, now = Date.now()): DealStatus | null {
       label: `Quiet ${d.quietDays}d · follow up`,
       title: "Nothing has moved on this deal",
     };
+  if (d.funded) {
+    const estimate = "An estimate from the funded terms: every payment counted as made on time";
+    if (d.funded.renewalStarted)
+      return { rank: 0, tone: "wait", label: `About ${d.funded.pct}% paid · renewal started` };
+    return d.funded.mark
+      ? {
+          rank: 35,
+          tone: "good",
+          label: `Renewal · about ${d.funded.pct}% paid`,
+          title: `${estimate}. Past the ${d.funded.mark}% mark: time for the renewal call`,
+        }
+      : { rank: 0, tone: "wait", label: `About ${d.funded.pct}% paid`, title: estimate };
+  }
   if (d.stage === "RENEWAL_ELIGIBLE") return { rank: 20, tone: "good", label: "Renewal eligible" };
   if (d.whatsapp === "ABANDONED")
     return { rank: 10, tone: "warn", label: WHATSAPP_LABEL.ABANDONED! };

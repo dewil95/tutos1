@@ -292,7 +292,28 @@ describe.runIf(await databaseReady())("bringing a business back", () => {
     expect(rounds.has(oldId)).toBe(false);
   });
 
-  it("refuses a deal that was never sent, a funded one, and a business with another open deal", async () => {
+  it("starts the renewal of a funded deal, which stays funded", async () => {
+    const merchant = await prisma.merchant.create({
+      data: { tenantId, legalName: "Sample Gym LLC" },
+    });
+    const funded = await prisma.deal.create({
+      data: { tenantId, merchantId: merchant.id, stage: "FUNDED" },
+    });
+    await prisma.submission.create({
+      data: { dealId: funded.id, funderId: funderIds[0]!, channel: "EMAIL", status: "APPROVED" },
+    });
+    const renewalId = await bringBackDeal(prisma, { dealId: funded.id, tenantId });
+    expect(await prisma.deal.findUniqueOrThrow({ where: { id: renewalId } })).toMatchObject({
+      isRenewal: true,
+      parentDealId: funded.id,
+      source: "renewal",
+    });
+    expect((await prisma.deal.findUniqueOrThrow({ where: { id: funded.id } })).stage).toBe(
+      "FUNDED",
+    );
+  });
+
+  it("refuses a deal that was never sent and a business with another open deal", async () => {
     // The new round is open: the old deal cannot be brought back a second time.
     await expect(bringBackDeal(prisma, { dealId: oldId, tenantId })).rejects.toThrow(
       /another open deal/,
@@ -304,10 +325,6 @@ describe.runIf(await databaseReady())("bringing a business back", () => {
     await expect(bringBackDeal(prisma, { dealId: unsent.id, tenantId })).rejects.toThrow(
       /not been sent/,
     );
-    const funded = await prisma.deal.create({
-      data: { tenantId, merchantId: other.id, stage: "FUNDED" },
-    });
-    await expect(bringBackDeal(prisma, { dealId: funded.id, tenantId })).rejects.toThrow(/renewal/);
     await expect(
       bringBackDeal(prisma, { dealId: oldId, tenantId: "someone-else" }),
     ).rejects.toThrow(/not found/);

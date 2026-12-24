@@ -74,7 +74,7 @@ const EVENT_TYPES: Record<Exclude<TelegramEvent, "failures">, string[]> = {
   stips: ["funder_stip_request"],
   contract: ["funder_contract_sent", "funder_contract_signed", "funder_funding_call"],
   quiet: ["deal_quiet"],
-  funded: ["funder_funded"],
+  funded: ["funder_funded", "deal_marked_funded", "renewal_mark"],
   closed: ["deal_closed"],
 };
 export const TELEGRAM_EVENT_TYPES = [...new Set(Object.values(EVENT_TYPES).flat())];
@@ -180,6 +180,17 @@ export function formatTelegramEvent(
     case "contract":
       return `📝 <b>Contracts</b> · ${tail([who, funder, summary])}`;
     case "funded":
+      if (e.type === "renewal_mark")
+        return `🔁 <b>Renewal · about ${typeof p.mark === "number" ? p.mark : "?"}% paid</b> · ${tail(
+          [
+            who,
+            funder,
+            !hideNames && typeof p.remaining === "number"
+              ? `about ${money(p.remaining)} left`
+              : null,
+            "estimate",
+          ],
+        )}`;
       return `🎉 <b>Funded</b> · ${tail([who, funder, summary])}`;
     case "closed":
       return `🗂 <b>Closed</b> · ${tail([who, typeof p.reason === "string" ? esc(p.reason) : null])}`;

@@ -203,7 +203,8 @@ export const BROUGHT_BACK_FROM = "brought_back_from";
 /**
  * Brings a shopped business back as a new deal, to be shopped again from zero with new
  * statements. The application, statements and signature move to the new deal; the old deal
- * keeps its lenders, their answers and its emails, and is closed if it was still open.
+ * keeps its lenders, their answers and its emails, and is closed if it was still open. A funded
+ * deal stays funded: its new deal is the renewal.
  * Returns the new deal's id.
  */
 export async function bringBackDeal(
@@ -214,8 +215,8 @@ export async function bringBackDeal(
     where: { id: input.dealId, tenantId: input.tenantId },
   });
   if (!deal) throw new Error("Deal not found.");
-  if (deal.stage === "FUNDED" || deal.stage === "RENEWAL_ELIGIBLE")
-    throw new Error("A funded deal is not brought back: it comes up for renewal.");
+  // A funded deal comes back as its renewal: it stays funded, and the new deal is marked so.
+  const renewal = deal.stage === "FUNDED" || deal.stage === "RENEWAL_ELIGIBLE";
   const sent = await prisma.submission.count({
     where: { dealId: deal.id, status: { notIn: ["DRAFT", "WITHDRAWN"] } },
   });
@@ -260,7 +261,8 @@ export async function bringBackDeal(
         merchantId: deal.merchantId,
         ownerId: deal.ownerId,
         parentDealId: deal.id,
-        source: "brought_back",
+        isRenewal: renewal,
+        source: renewal ? "renewal" : "brought_back",
         stage: moving.some((d) => d.type === "BANK_STATEMENT") ? "DOCS_RECEIVED" : "DOCS_REQUESTED",
         requestedAmount: deal.requestedAmount,
         useOfFunds: deal.useOfFunds,
@@ -310,7 +312,7 @@ export async function bringBackDeal(
         dealId: deal.id,
         type: BROUGHT_BACK,
         ...actor,
-        payload: { dealId: created.id, fromStage: deal.stage },
+        payload: { dealId: created.id, fromStage: deal.stage, ...(renewal ? { renewal } : {}) },
       },
     });
     await tx.dealEvent.create({
@@ -318,7 +320,11 @@ export async function bringBackDeal(
         dealId: created.id,
         type: BROUGHT_BACK_FROM,
         ...actor,
-        payload: { dealId: deal.id, files: moving.map((d) => d.fileName) },
+        payload: {
+          dealId: deal.id,
+          files: moving.map((d) => d.fileName),
+          ...(renewal ? { renewal } : {}),
+        },
       },
     });
     return created;
