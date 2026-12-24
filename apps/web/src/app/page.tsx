@@ -359,11 +359,12 @@ function Kpis({ stats, params }: { stats: ReturnType<typeof pipelineStats>; para
 
 /** Where the lenders stand, as one bar: offers, still looking, declined, no reply yet. */
 function LenderBar({ l }: { l: ListDeal["lenders"] }) {
-  const looking = Math.max(0, l.replied - l.offers - l.declined);
+  const looking = Math.max(0, l.replied - l.offers - l.declined - l.expired);
   const silent = Math.max(0, l.sent - l.replied);
   const parts: [string, number, string][] = [
     ["good", l.offers, `${l.offers} offer${l.offers === 1 ? "" : "s"}`],
     ["wait", looking, `${looking} in review`],
+    ["none", l.expired, `${l.expired} expired`],
     ["bad", l.declined, `${l.declined} declined`],
     ["none", silent, `${silent} no reply`],
   ];
@@ -432,7 +433,8 @@ async function List({
       lenders: {
         sent: l.sent,
         offers: l.offers,
-        review: Math.max(0, l.replied - l.offers - l.declined),
+        review: Math.max(0, l.replied - l.offers - l.declined - l.expired),
+        expired: l.expired,
         declined: l.declined,
         silent: Math.max(0, l.sent - l.replied),
       },

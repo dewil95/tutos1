@@ -25,6 +25,8 @@ export function lenderGroup(status: string): number {
 
 /** Declines and expired offers are folded away; everything else stays in the open list. */
 export const isSettledNo = (status: string) => status === "DECLINED" || status === "EXPIRED";
+/** An offer whose time ran out: folded away apart from the declines, with its terms kept. */
+export const isExpiredOffer = (status: string) => status === "EXPIRED";
 
 const kindsOf = (reason: string | null) => [
   ...new Set(

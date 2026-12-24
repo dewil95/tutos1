@@ -550,6 +550,39 @@ export async function clearDefault(dealId: string) {
   await setDefault(dealId, null, false);
 }
 
+/**
+ * "Still valid": the lender confirmed an expired offer stands. It is live again, for 30 days
+ * from now (see offerExpiresAt).
+ */
+export async function keepOffer(dealId: string, form: FormData) {
+  const user = await requireUser();
+  const prisma = getPrisma();
+  const sub = await prisma.submission.findFirst({
+    where: {
+      id: String(form.get("submissionId") ?? ""),
+      dealId,
+      deal: { tenantId: user.tenantId },
+      status: "EXPIRED",
+    },
+    select: { id: true, funder: { select: { name: true } } },
+  });
+  if (!sub) redirect(back(dealId, {}));
+  await prisma.$transaction([
+    prisma.submission.update({ where: { id: sub.id }, data: { status: "APPROVED" } }),
+    prisma.dealEvent.create({
+      data: {
+        dealId,
+        type: "offer_kept",
+        actorType: "user",
+        actorId: user.id,
+        payload: { submissionId: sub.id, funder: sub.funder.name },
+      },
+    }),
+  ]);
+  revalidatePath("/");
+  redirect(back(dealId, {}));
+}
+
 /** Puts a closed deal back where it was. */
 export async function reopenDeal(dealId: string) {
   const user = await requireUser();

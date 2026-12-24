@@ -161,6 +161,15 @@ function baseStep(d: NextStepInput): NextStep | null {
       action: to("Lender status", "#lenders"),
     };
   const live = d.submissions.filter((s) => !OUT.includes(s.status));
+  const expired = d.submissions.filter((s) => s.status === "EXPIRED");
+  if (live.length === 0 && expired.length)
+    return {
+      tone: "warn",
+      title: `The offer${expired.length === 1 ? "" : "s"} from ${names(expired.map((s) => s.funder))} ${expired.length === 1 ? "has" : "have"} expired.`,
+      detail:
+        "Ask the lender if it still stands, bring the file back with new statements, or close the deal.",
+      action: to("See the expired offers", "#lenders"),
+    };
   if (live.length === 0)
     return {
       tone: "bad",

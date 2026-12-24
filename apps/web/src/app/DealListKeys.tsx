@@ -15,7 +15,14 @@ export interface DealPeek {
   defaulted?: boolean;
   status: { label: string; tone: string } | null;
   offer: string | null;
-  lenders: { sent: number; offers: number; review: number; declined: number; silent: number };
+  lenders: {
+    sent: number;
+    offers: number;
+    review: number;
+    expired: number;
+    declined: number;
+    silent: number;
+  };
   lastActivity: string;
   inStage: string;
 }
@@ -194,6 +201,12 @@ export function DealListKeys({ deals }: { deals: DealPeek[] }) {
                 <dt>In review</dt>
                 <dd>{l.review}</dd>
               </div>
+              {l.expired ? (
+                <div>
+                  <dt>Expired offers</dt>
+                  <dd>{l.expired}</dd>
+                </div>
+              ) : null}
               <div>
                 <dt>Declined</dt>
                 <dd>{l.declined}</dd>
